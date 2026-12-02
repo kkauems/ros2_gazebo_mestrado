@@ -5,7 +5,7 @@ Não é um histórico de alterações; o histórico está no `git log` e nos PRs
 
 - **Simulador oficial:** Webots (pacote `agrobot_webots`).
 - **Localização oficial:** VSLAM com RTAB-Map, a câmera RGB-D e o LiDAR 3D do topo
-  (`ekf:=true vslam:=true`).
+  (`ekf:=true vslam:=true`, os padrões do launch).
 - **Segurança:** o LiDAR de segurança (2D, 360°, 15 cm do chão) e o `collision_monitor` do Nav2
   param ou reduzem o robô antes de qualquer comando chegar às rodas (`safety:=true`, padrão).
 - **Ambiente:** ROS 2 Jazzy no WSL2 (Ubuntu 24.04), Webots R2025a instalado no Windows
@@ -49,13 +49,13 @@ Fechar o Webots encerra o launch inteiro.
 
 | Argumento | Padrão | O que faz |
 |---|---|---|
-| `world` | `obstacle_arena.wbt` | Mundo em `agrobot_webots/worlds/` (`plantation_field.wbt` é a plantação) |
+| `world` | `plantation_field.wbt` | Mundo em `agrobot_webots/worlds/`: `plantation_field.wbt` (plantação) ou `olive_grove.wbt` (olival). A arena (`obstacle_arena.wbt`) é legado (seção 10) |
 | `nav` | `true` | Sobe o Nav2 |
 | `rviz` | `true` | Abre o RViz (`nav.rviz`, ou `nav_vslam.rviz` com `vslam:=true`, `nav_slam.rviz` com `slam:=true`) |
-| `ekf` | `false` | EKF do `robot_localization` (rodas + IMU) publica `/odom` e `odom → base_link`. Obrigatório para o VSLAM |
-| `camera` | `true` | Câmera RGB-D do VSLAM. `false` alivia a CPU nas rodadas sem VSLAM |
-| `vslam` | `false` | RTAB-Map publica `map → odom` e o mapa. Exige `ekf:=true`, `camera:=true` e `lidar3d:=true` (o launch para com erro se faltar) |
-| `lidar3d` | `true` | LiDAR 3D do topo (`/lidar3d/points`), usado pelo RTAB-Map. `false` alivia a CPU nas rodadas sem VSLAM |
+| `ekf` | `true` | EKF do `robot_localization` (rodas + IMU) publica `/odom` e `odom → base_link`. Obrigatório para o VSLAM: `ekf:=false` pede também `vslam:=false` |
+| `camera` | `true` | Câmera RGB-D do VSLAM. `false` (com `vslam:=false`) alivia a CPU nas rodadas sem VSLAM |
+| `vslam` | `true` | RTAB-Map publica `map → odom` e o mapa (a localização oficial). Exige `ekf:=true`, `camera:=true` e `lidar3d:=true` (o launch para com erro se faltar) |
+| `lidar3d` | `true` | LiDAR 3D do topo (`/lidar3d/points`), usado pelo RTAB-Map. `false` (com `vslam:=false`) alivia a CPU nas rodadas sem VSLAM |
 | `safety` | `true` | Camada de segurança: dois `collision_monitor` (limite e parada) com o LiDAR de segurança entre todos os comandos e as rodas (seção 5). `false` só para comparar: o robô anda sem parada de segurança |
 | `vslam_localization` | `false` | Com `vslam:=true`: localiza num mapa salvo em vez de mapear |
 | `vslam_db` | `dados/vslam/<mundo>.db` | Banco do RTAB-Map (o mapa). Um nome sem pasta (`vslam_db:=olival_mapa1`) vai para `dados/vslam/<nome>.db`. O mapeamento começa num banco vazio; um mapa que já existia com o mesmo nome vira `<nome>_<data>.db` |
@@ -70,10 +70,10 @@ Fechar o Webots encerra o launch inteiro.
 | `teleop` | vazio | Teleoperação: `joy` (joystick) ou `keyboard` (teclado, num terminal próprio). O operador tem prioridade sobre o Nav2 (seção 5) |
 | `slip_check` | `true` | Checagem de patinagem das rodas pela odometria visual (seção 5). Só age com `ekf:=true` e `camera:=true` |
 | `row_heading` | `auto` | Rumo pelas fileiras: o yaw do EKF vem do ângulo das fileiras no LiDAR 3D, no lugar do yaw do IMU (seção 5). `auto` liga só no olival; `true`/`false` forçam. Só com `ekf:=true` e `lidar3d:=true`; acrescenta `-rumo` ao rótulo dos CSVs |
-| `wheel_radius_scale` | `auto` | Raio efetivo / nominal na odometria das rodas (seção 5). `auto`: o de `config/wheel_calibration.yaml` para o mundo e a semente (hoje só o olival, sementes 101 e 303), 1,0 se não houver; um número força. Diferente de 1, acrescenta `-cal` ao rótulo |
+| `wheel_radius_scale` | `auto` | Raio efetivo / nominal na odometria das rodas (seção 5). `auto`: o de `config/wheel_calibration.yaml` para o mundo e a semente (hoje só o olival, sementes 101, 202, 303, 404 e 505), 1,0 se não houver; um número força. Diferente de 1, acrescenta `-cal` ao rótulo |
 | `lateral_correction` | `auto` | Correção do escorregamento lateral no EKF (seção 5): `imu` (pela inclinação), `rows` (pela posição das fileiras) ou `none`. `auto`: `imu` no olival quando há calibração para a semente, `none` no resto. Acrescenta `-incl` ou `-lat` ao rótulo |
 | `wheel_calibration` | `false` | Rodada de calibração das rodas (seção 5): grava `dados/calibracao/<mundo>_semente<N>.yaml` |
-| `slam` | `false` | SLAM por LiDAR (slam_toolbox). Só para comparação (seção 10) |
+| `slam` | `false` | SLAM por LiDAR (slam_toolbox). Só para comparação (seção 10): com o VSLAM ligado (padrão) roda sem TF; sozinho, `slam:=true vslam:=false` |
 | `sensor_noise` | `true` | Ruído realista na IMU, nos encoders, nos dois LiDARs e na câmera RGB-D (seção 3). `false`: sensores ideais do Webots, com `-ideal` no rótulo dos CSVs |
 | `noise_seed` | `0` | Semente do ruído. `0` sorteia uma nova (sai no log do driver); outro valor repete o ruído de uma rodada |
 | `operator` | `false` | Interface web do operador em http://localhost:8080 (seção 8) |
@@ -82,7 +82,8 @@ Fechar o Webots encerra o launch inteiro.
 ### Usos mais comuns
 
 ```bash
-# Mapear a plantação com o VSLAM (grava dados/vslam/plantation_field.db)
+# Mapear a plantação com o VSLAM (grava dados/vslam/plantation_field.db). São os padrões:
+# o mesmo que ros2 launch agrobot_webots simulation.launch.py, sem argumentos
 ros2 launch agrobot_webots simulation.launch.py world:=plantation_field.wbt ekf:=true vslam:=true
 
 # Localizar no mapa salvo (o arquivo não é alterado; roda numa cópia)
@@ -186,9 +187,10 @@ e o `/ground_truth/odom`.
   deixaria o robô seguindo o último comando.
 - **Nuvem do LiDAR 3D:** a range image do Webots (16 × 1800 distâncias) é lida de uma vez
   com o numpy e vira pontos x, y, z pelos ângulos de cada raio; só os pontos válidos vão no
-  `PointCloud2` (~14 mil por volta na plantação). Custa ~1,2 ms por volta no driver. O que
-  pesa é o Webots desenhar os 360° do LiDAR 3D: na nuvem, sem GPU, a simulação ficou ~35%
-  mais lenta (de 0,37 para 0,23 do tempo real, sem câmera e sem Nav2).
+  `PointCloud2` (~15 mil por volta na plantação e ~19 mil no olival, nos logs das baterias).
+  Custa ~2 ms por volta no driver (1,7 a 2,7 ms nos mesmos logs). O que pesa é o Webots
+  desenhar os 360° do LiDAR 3D: na nuvem, sem GPU, a simulação ficou ~35% mais lenta (de
+  0,37 para 0,23 do tempo real, sem câmera e sem Nav2).
 - **Ângulos dos raios:** num Lidar de 360° do Webots cada raio fica no meio da sua fatia (o
   primeiro em +180° − meio passo). Com `AGROBOT_LIDAR_CHECK=1` no ambiente, o driver compara
   uma vez os pontos calculados com a nuvem do próprio Webots e escreve a diferença no log
@@ -218,9 +220,10 @@ datasheets e estão justificados no próprio arquivo.
 - **Deriva do yaw:** parado, mediana de ~2° em 5 min e ~4° em 9 min (até ~9° no pior
   décimo). Nos giros, o erro de escala soma ~1,8° a cada 180°. Numa entrelinha de 9 m, 4° de
   yaw viram ~0,6 m de erro lateral: quem corrige é o VSLAM.
-- **Efeito medido** (caso2 na plantação, EKF+VSLAM, 3 rodadas de cada): com ruído, 15/15
-  waypoints, ATE 0,16 ± 0,01 m, erro máximo médio 0,34 m e yaw até 3,4°; sem ruído, 15/15,
-  ATE 0,11 ± 0,03 m, 0,21 m e 2,3°. Nenhum alarme falso de patinagem nas duas.
+- **Efeito medido** (caso2 na plantação, EKF+VSLAM, 3 rodadas de cada, ainda com o scan 2D no
+  ICP, antes do LiDAR 3D): com ruído, 15/15 waypoints, ATE 0,16 ± 0,01 m, erro máximo médio
+  0,34 m e yaw até 3,4°; sem ruído, 15/15, ATE 0,11 ± 0,03 m, 0,21 m e 2,3°. Nenhum alarme
+  falso de patinagem nas duas.
 - **Custo:** a câmera do VSLAM passa de ~1,6 para ~3,5 ms por quadro no driver (o ruído da cor
   sai de uma tabela sorteada uma vez, lida de um ponto sorteado a cada quadro).
 - **Sem magnetômetro de propósito:** no campo ele sofre com motores, cercas e implementos.
@@ -243,7 +246,7 @@ foi mantida para não mudar os resultados.
 
 | Mundo | O que é | Uso |
 |---|---|---|
-| `obstacle_arena.wbt` | Arena 5 × 5 m com paredes, 4 caixotes e 3 caixas. Robô em (-1,0; -0,3) do mundo | Testes rápidos; controle negativo do VSLAM (paredes e chão lisos) |
+| `obstacle_arena.wbt` | Arena 5 × 5 m com paredes, 4 caixotes e 3 caixas. Robô em (-1,0; -0,3) do mundo | Legado (seção 10): foi o controle negativo do VSLAM no passo 3 (paredes e chão lisos) |
 | `plantation_field.wbt` | 6 fileiras de plantas (milho) de 9 m, entrelinhas de 1,8 m, terreno ondulado com camalhões, buracos, torrões, pedras e galhos; atrito 0,7. Robô em (-6; 0), no começo da entrelinha do meio | Mundo principal de teste em terreno não estruturado |
 | `olive_grove.wbt` | Olival tradicional do planalto do Douro Internacional (referência: Vilarinho dos Galegos): 65 oliveiras em grade de 7 × 7 m, encosta de 4 a 5% subindo para +y, chão irregular (ruído e montículos rasos), solo avermelhado com lascas de pedra e galhos, montes de poda, moroiços e blocos nas entrelinhas e cabeceiras, vinha, estrada de terra e tanque de rega; atrito 0,8. Robô em (-36; -3,5), na cabeceira oeste | Lugar aberto: o LiDAR vê troncos esparsos e os obstáculos; desvio nas entrelinhas; declive lateral; aquisição de dados nas fileiras |
 
@@ -256,7 +259,7 @@ oliveira é o PROTO `OliveTree`, em que só o tronco colide). No `odom`, as entr
 -7, 0, 7, 14 e 21, as árvores vão de x = 4,5 a 67,5 e os vãos para atravessar as fileiras
 (subir ou descer a encosta) ficam em x = 8, 15, 22, 29... Pedras pequenas só na linha das
 árvores e lascas de 2 a 4 cm no resto: maiores que isso, inclinam o robô e o plano do LiDAR
-(~13 cm do chão) bate no chão à frente. Pelo mesmo motivo o relevo irregular é largo e raso
+(~15 cm do chão) bate no chão à frente. Pelo mesmo motivo o relevo irregular é largo e raso
 (calombos de poucos metros com mais de 2 a 3 cm já davam obstáculo falso); `--noise` o
 escala. Os obstáculos ficam a 2,5 m ou mais dos waypoints do `caso4` e do `caso5`.
 
@@ -289,10 +292,11 @@ Nav2 (costmaps com o /scan): planeja em map, controla em odom ─► /cmd_vel_ra
   sem paradas (ATE 0,30 → 0,09 m) e o caso 4 do olival de ATE 1,01 para 0,73 m (15/15 nos
   dois); resultados em `resultados/erro_pose_serpentina/` nos arquivos do projeto.
 - **Rumo pelas fileiras (`row_heading.py`, `config/ekf_row_heading.yaml`, `row_heading:=auto`,
-  ligado no olival):** o yaw do giroscópio deriva (~0,6° por minuto com o ruído da seção 3, e
-  ~1° a cada giro de 90° pelo erro de escala) e, numa ida pela entrelinha de 65 m do olival, não
-  há nada já visto para o RTAB-Map fechar laço. Num pomar as fileiras são retas e paralelas:
-  o nó mede a direção delas na nuvem do LiDAR 3D (pontos de 0,3 a 4 m acima do chão local, até
+  ligado no olival):** o yaw do giroscópio deriva (~0,4° por minuto na mediana, 0,6° por minuto
+  a 1σ, com o ruído da seção 3, e ~1° a cada giro de 90° pelo erro de escala) e, numa ida pela
+  entrelinha de 65 m do olival, não há nada já visto para o RTAB-Map fechar laço. Num pomar as
+  fileiras são retas e paralelas: o nó mede a direção delas na nuvem do LiDAR 3D (pontos de
+  0,3 a 4 m acima do chão local, até
   40 m; para cada ângulo a até 8° do yaw previsto, projeta os pontos na normal e procura o
   ângulo em que eles se juntam em faixas de 0,2 m) e publica o yaw em `/row_heading/pose`. O
   EKF usa essa medida como yaw absoluto e o IMU só como velocidade de giro (o yaw do IMU deriva
@@ -314,7 +318,7 @@ Nav2 (costmaps com o /scan): planeja em map, controla em odom ─► /cmd_vel_ra
   em todo o comprimento). O driver multiplica o raio da odometria pelo fator calibrado (o
   comando dos motores fica com o nominal). No simulador a semente faz o papel do robô, por
   isso a tabela é por mundo e por semente; com `noise_seed:=0` não há calibração.
-  - **Como calibrar** (uma rodada de ~45 min na nuvem, ida e volta de 33 m na entrelinha da
+  - **Como calibrar** (uma rodada de ~30 min na nuvem, ida e volta de 33 m na entrelinha da
     partida):
     ```bash
     ros2 launch agrobot_webots simulation.launch.py world:=olive_grove.wbt ekf:=true \
@@ -338,7 +342,7 @@ Nav2 (costmaps com o /scan): planeja em map, controla em odom ─► /cmd_vel_ra
   padrão no olival):** de través na encosta o skid-steer escorrega para baixo, e as rodas
   dizem vy = 0. O nó fica entre as rodas e o EKF e soma
   `vy = ganho · sin(roll − offset) · |vx|`, com o roll da IMU e o ganho e o offset da
-  calibração (ganho −0,17 e −0,15 nas duas sementes: é do solo). O modelo explica 33 a 43% da
+  calibração (ganho de −0,15 a −0,17 nas 5 sementes: é do solo). O modelo explica 33 a 43% da
   velocidade lateral verdadeira (o resto é o vaivém do controlador), e a variância de vy cresce
   com a correção.
 - **Posição lateral pelas fileiras (`lateral_correction:=rows`, fica como opção):** o
@@ -395,7 +399,7 @@ a nuvem do LiDAR 3D. Escolhas e motivos:
 - **`Reg/Strategy` 2 (visual + ICP com a nuvem do LiDAR 3D) e `Optimizer/Robust`
   (Vertigo):** a textura do solo se repete a cada 2 m e gerava fechamentos falsos; o ICP e a
   otimização robusta os derrubam.
-- **LiDAR 3D no ICP, no lugar do `/scan`:** o scan a 13 cm só via colmos e troncos num corte fino, e
+- **LiDAR 3D no ICP, no lugar do `/scan`:** o scan a 15 cm só via colmos e troncos num corte fino, e
   as entrelinhas davam o mesmo scan. A nuvem 3D tem o chão, os troncos, as copas e o relevo,
   que travam x, y e yaw no ICP ponto-a-plano (`Icp/PointToPlane`, voxel de 10 cm, até 0,5 m
   entre correspondências, correção de até 0,3 m sobre o chute do EKF). Com 16 canais a
@@ -476,11 +480,8 @@ a nuvem do LiDAR 3D. Escolhas e motivos:
 - Na plantação, as passadas repetidas são em sentidos opostos e a câmera não reconhece o
   lugar visto de costas; os fechamentos vêm sobretudo do LiDAR. Por isso o erro do VSLAM fica
   perto do EKF sozinho nesses casos.
-- **Com o LiDAR 3D e a camada de segurança** (caso2, nuvem, 2026-11-16), 3 rodadas (a primeira com o ICP anterior) com 5/5
-  waypoints: ATE 0,23, 0,58 e 0,18 m (com o scan 2D, 0,16 ± 0,01 m). A rodada de 0,58 m teve
-  deriva do EKF já na primeira passada, antes de qualquer fechamento possível; o mesmo banco
-  reprocessado com o ICP antigo dá o mesmo erro, então não veio dos fechamentos. A variação
-  entre rodadas ainda precisa de mais repetições para comparar com o scan 2D.
+- **Com o LiDAR 3D e a camada de segurança**, o caso 2 da bateria final (5 sementes, seção 7)
+  ficou com ATE de 0,10 ± 0,04 m e todos os waypoints no alvo.
 
 ### Nav2 (`config/nav2_params.yaml`, `launch/navigation.launch.py`)
 
@@ -562,11 +563,13 @@ entre a pessoa (círculo de 0,25 m) e a pegada do robô:
 ```bash
 python3 agrobot_webots/scripts/teste_pessoa.py mundo plantacao_cruzando   # gera o mundo
 ros2 launch agrobot_webots simulation.launch.py world:=plantation_field_pessoa.wbt \
-    ekf:=true vslam:=true vslam_db:=teste_pessoa teleop:=keyboard
+    ekf:=true vslam:=true noise_seed:=101 vslam_db:=teste_pessoa teleop:=keyboard
 python3 agrobot_webots/scripts/teste_pessoa.py rodar plantacao_cruzando   # logo em seguida
 ```
 
-O mundo gerado fica só no `install/` (não no git). Rode o `rodar` logo depois do launch: a
+O mundo gerado fica só no `install/` (não no git) e usa a configuração do mundo de origem (no
+olival, o `rtabmap_olive_grove.yaml`, a calibração e a correção lateral); como a calibração é
+por semente, o comando fixa `noise_seed:=101`. Rode o `rodar` logo depois do launch: a
 pessoa é um robô `<extern>` e o Webots espera o controlador dela para andar. Cenários:
 `plantacao_parada` e `olival_parada` (pessoa parada na entrelinha, o Nav2 vai a um objetivo
 depois dela), `plantacao_cruzando` e `olival_cruzando` (ela atravessa a entrelinha a 1 m/s
@@ -773,9 +776,11 @@ um waypoint que falha. Sem `yaw` no YAML, o robô chega olhando para o próximo 
 
 | Lista | Mundo | Rota | O que testa |
 |---|---|---|---|
-| `caso1_arena_circuito` | arena | ~10 m em volta do caixote do centro | Ambiente fechado; controle negativo do VSLAM |
+| `caso1_arena_circuito` | arena (legado) | ~10 m em volta do caixote do centro | Ambiente fechado; controle negativo do VSLAM no passo 3 |
 | `caso2_plantacao_ida_volta` | plantação | ~26 m: entrelinha y = 0 e volta pela y = 1,8 | Fileiras repetitivas, duas cabeceiras |
 | `caso3_plantacao_serpentina` | plantação | ~51 m por quatro entrelinhas | Deriva acumulada, aliasing entre entrelinhas |
+| `caso4_olival_ida_volta` | olival | ~160 m: entrelinha y = 0 até a cabeceira leste e volta pela y = 7 | Lugar aberto, poucos retornos do LiDAR, declive lateral nas manobras de cabeceira |
+| `caso5_olival_encosta` | olival | ~115 m: sobe a encosta atravessando as fileiras em x = 8 e desce em x = 29 | Subida e descida, grade de troncos vista de frente |
 
 **Cabeceira leste da plantação (caso 3):** a pedra grande em (11,8; -1,5) fica na saída da
 entrelinha y = -1,8 e deixa só ~1,1 m até o fim da fileira y = -0,9 (o robô tem 1,12 m), então
@@ -813,8 +818,6 @@ para recusar o ponto: num mapa real, só 37 de 95 pontos no meio das entrelinhas
 olhando ao longo delas; sem os ciscos, 94. As fileiras (plantas a cada 0,3 m), as pedras
 grandes, os troncos e os mourões têm vizinhas e ficam: em cima de uma fileira e girando 90°
 entre elas o ponto continua recusado.
-| `caso4_olival_ida_volta` | olival | ~160 m: entrelinha y = 0 até a cabeceira leste e volta pela y = 7 | Lugar aberto, poucos retornos do LiDAR, declive lateral nas manobras de cabeceira |
-| `caso5_olival_encosta` | olival | ~115 m: sobe a encosta atravessando as fileiras em x = 8 e desce em x = 29 | Subida e descida, grade de troncos vista de frente |
 
 As coordenadas estão no frame da partida, então a mesma lista vale com e sem VSLAM.
 
@@ -887,7 +890,7 @@ O que sobra no caso 4 não é yaw: na semente 101 o EKF anda 1,1 m a menos que o
 (o raio das rodas sorteado pelo ruído erra ~1,7%) e o robô escorrega 0,3 a 0,5 m encosta abaixo
 na ida; nenhum dos dois é visto pelas rodas ou pelo IMU, e na ida não há com que fechar laço.
 
-**Olival com o raio calibrado e a correção lateral** (seção 5; nuvem, 2026-11-25/26, 5
+**Olival com o raio calibrado e a correção lateral** (seção 5; nuvem, 2026-11-23 a 26, 5
 sementes, uma rodada por semente e configuração; detalhes, por semente e teste pareado em
 `resultados/bateria_olival_5sementes/resumo.md` nos arquivos do projeto). Média ± desvio:
 
@@ -1014,7 +1017,8 @@ navegador ─WebSocket 9090─► rosbridge ─► /cmd_vel_teleop ─► cmd_ve
 Página para apresentações e para entender o projeto: o robô em 3D (medidas do
 `agrobot.proto` e a malha do chassi), os sensores com o que cada um vê, os nós ROS 2
 num grafo (o que entra, o que sai, por quê, onde age no robô), um roteiro de
-apresentação, os resultados do passo 3 e os próximos passos.
+apresentação, os resultados (as baterias atuais e o teste da camada de segurança e, como
+histórico, o passo 3 e a comparação com ruído) e os próximos passos.
 
 - **Abrir:** dois cliques em `site/index.html`. No Windows, pelo Explorer em `\\wsl$\`
   (distro → pasta do projeto → `site`), ou copie a pasta `site/` para o Windows. Não precisa
@@ -1026,8 +1030,9 @@ apresentação, os resultados do passo 3 e os próximos passos.
 - **No uso:** setas ← → passam o roteiro, espaço pausa, `g` alterna 3D e grafo, `p` esconde
   o painel. Clicar numa parte do robô mostra os nós que a usam.
 - **A missão na plantação é a real:** as rodadas do caso 2 (uma por método) vêm dos CSVs
-  do passo 3; a trilha verde é a pose verdadeira, a colorida é a estimada. No olival o robô
-  só segue a rota do caso 4 (ainda não há rodadas medidas).
+  do passo 3 (outubro, sensores ideais); a trilha verde é a pose verdadeira, a colorida é a
+  estimada. No olival o robô só segue a rota do caso 4, sem pose estimada: o 3D não usa as
+  rodadas medidas do olival, que estão na aba Resultados.
 - **Mudar textos** (nós, roteiro, próximos passos, resultados): `site/js/dados.js`.
 - **Estudo dos algoritmos (`site/estudo.html`):** página de texto, para a defesa, com o
   algoritmo de cada nó (equações, parâmetros usados, por que foi escolhido, resultados e
@@ -1044,8 +1049,11 @@ apresentação, os resultados do passo 3 e os próximos passos.
 
 - **SLAM por LiDAR (`slam:=true`, slam_toolbox):** não é mais usado nem corrigido; fica só
   para comparação nos resultados. Na plantação ele perde o yaw nas cabeceiras e o robô vai
-  para a entrelinha errada. Com `vslam:=true slam:=true`, o slam_toolbox roda sem TF (mapa em
-  `/slam_toolbox/map`) e o RTAB-Map continua dono de `map → odom`.
+  para a entrelinha errada. Como o VSLAM é o padrão, `slam:=true` sozinho roda o slam_toolbox
+  sem TF (mapa em `/slam_toolbox/map`) e o RTAB-Map continua dono de `map → odom`; o SLAM por
+  LiDAR como localização é `slam:=true vslam:=false`.
+- **Arena (`obstacle_arena.wbt`, `caso1_arena_circuito`):** usada no passo 3; não é mais usada
+  em testes nem validações (`world:=obstacle_arena.wbt` ainda abre).
 - **`goal_navigation.launch.py` (`goal_navigator`):** vai até um objetivo do RViz (2D Goal
   Pose) sem Nav2 nem mapa, só desviando do que está à frente. Funciona na arena, não entra
   nas entrelinhas da plantação.
@@ -1071,11 +1079,11 @@ apresentação, os resultados do passo 3 e os próximos passos.
 - No olival, o robô escorrega encosta abaixo no declive lateral (nas manobras, nos desvios
   dos obstáculos e ao passar por cima de galhos), e as rodas e o IMU não veem isso. O erro de yaw
   (rumo pelas fileiras), o de distância (raio calibrado) e parte do escorregamento
-  (`lateral_correction:=imu`) estão corrigidos (seção 5); sobra 0,4 a 0,8 m de ATE e cerca de 1 m
-  de erro máximo, metade dos waypoints a mais de 0,5 m do alvo, e rodadas em que o RTAB-Map
-  desvia o `map` 1 a 2 m na volta mesmo com o `odom` bom (caso 4, semente 303, sem correção
-  lateral e com `rows`). `--slope 0.03` gera a encosta mais suave (2 a 3%) e `--slope 0` o
-  olival plano.
+  (`lateral_correction:=imu`) estão corrigidos (seção 5); sobra ATE de 0,41 m no caso 4 e
+  0,63 m no caso 5 (5 sementes, seção 7), erro máximo perto de 1 m, 41% dos waypoints a mais
+  de 0,5 m do alvo, e rodadas em que o RTAB-Map desvia o `map` 1 a 2 m na volta mesmo com o
+  `odom` bom (caso 4, semente 303, sem correção lateral e com `rows`). `--slope 0.03` gera a
+  encosta mais suave (2 a 3%) e `--slope 0` o olival plano.
 - A calibração das rodas e do escorregamento é feita por quem desenvolve: uma rodada com
   `wheel_calibration:=true` e os valores copiados à mão para `config/wheel_calibration.yaml`,
   medidos contra a pose verdadeira do Webots. **Trabalho futuro:** uma opção de calibração para
@@ -1083,6 +1091,6 @@ apresentação, os resultados do passo 3 e os próximos passos.
   marcos, e o sistema calcula e grava o fator do raio e o ganho do escorregamento daquele robô
   naquele solo, sem editar arquivo e sem a pose verdadeira. Também falta calibrar a plantação
   (lá o VSLAM fecha laço a cada entrelinha de 9 m e o erro de distância é menor).
-- O rumo pelas fileiras supõe fileiras retas e paralelas, e ele, a calibração e a correção
-  pela inclinação foram validados em 4 rodadas no olival (sementes 101 e 303); falta a bateria
-  completa de 5 sementes (e calibrar as sementes 202, 404 e 505).
+- O rumo pelas fileiras supõe fileiras retas e paralelas. Ele, a calibração e a correção pela
+  inclinação foram validados numa bateria de 5 sementes no olival (30 rodadas, seção 7),
+  sempre no mesmo mundo gerado.

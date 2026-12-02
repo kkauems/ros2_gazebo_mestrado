@@ -426,7 +426,7 @@ y_{k+1} &= y_k + (v_x\sin\psi + v_y\cos\psi)\,\Delta t + \tfrac12(a_x\sin\psi + 
 \[ v_y = g_{esc}\,\sin(\phi - \phi_0)\,|v_x|, \qquad \sigma_{v_y}' = \sigma_{v_y} + 0{,}5\,|v_y| \]
 <p>com \(\phi\) o roll da IMU, \(\phi_0\) o offset fixo do roll (o offset do acelerômetro vira inclinação aparente) e \(g_{esc}\) o ganho do solo (negativo: roll positivo, lado esquerdo mais alto, escorrega para a direita). Proporcional a \(|v_x|\) porque o escorregamento lateral acompanha a derrapagem longitudinal dos pneus; parado, o atrito estático segura o robô. A variância cresce com a correção: o modelo é simples e o solo muda.</p>
 <div class="caixa projeto"><span class="rot">No projeto</span>
-<p>Ganhos calibrados −0,17 e −0,15 nas sementes 101 e 303 (é do solo, quase não muda com o robô). O modelo explica 33 a 43% da velocidade lateral verdadeira (o resto é o vaivém do controlador). Com o raio calibrado + <code>imu</code>, a média dos 4 casos do olival foi ATE 0,59 m, erro máximo 1,11 m e 28 de 54 waypoints no alvo, a melhor combinação, e virou o padrão.</p>
+<p>Ganhos calibrados de −0,15 a −0,17 nas 5 sementes (é do solo, quase não muda com o robô). O modelo explica 33 a 43% da velocidade lateral verdadeira (o resto é o vaivém do controlador). Com o raio calibrado + <code>imu</code>, o caso 4 foi de ATE 0,91 para 0,41 m, melhor nas 5 sementes (teste t pareado, p = 0,004), e o robô no alvo de 29 para 67% dos waypoints; no caso 5, que sobe e desce a encosta quase sem andar de través, empatou (0,63 m) com metade da dispersão. Foi a melhor combinação e virou o padrão no olival (seção 11).</p>
 </div>
 
 <h3 id="rumo">4.4 row_heading: rumo pelas fileiras no LiDAR 3D</h3>
@@ -526,7 +526,7 @@ y_{k+1} &= y_k + (v_x\sin\psi + v_y\cos\psi)\,\Delta t + \tfrac12(a_x\sin\psi + 
 \[ g = \frac{\sum_i x_i\, v_{y,i}}{\sum_i x_i^2}, \qquad R^2 = 1 - \frac{\operatorname{var}(v_y - g x)}{\operatorname{var}(v_y)}. \]</li>
 </ul>
 <div class="caixa projeto"><span class="rot">No projeto</span>
-<p>Raio medido ×1,0174 (semente 101) e ×1,0036 (303), contra 1,0180 e 1,0039 sorteados pelo ruído; offset do roll a 0,04° do verdadeiro. Na ida do caso 4, semente 101, o erro ao longo da fileira caiu de 1,1 m para 0,1 m. Sozinho, o raio não melhorou a média (sobra o erro lateral); com <code>imu</code>, sim. Trabalho futuro: uma calibração feita pelo operador na interface web, sem pose verdadeira.</p>
+<p>Raio medido nas 5 sementes da bateria: ×1,0174 (101), ×0,9967 (202), ×1,0036 (303), ×1,0058 (404) e ×0,9841 (505); nas sementes 101 e 303, contra 1,0180 e 1,0039 sorteados pelo ruído. Offset do roll a até 0,04° do verdadeiro. Na ida do caso 4, semente 101, o erro ao longo da fileira caiu de 1,1 m para 0,1 m. Sozinho (2 sementes), o raio não melhorou a média (sobra o erro lateral); com <code>imu</code>, sim (5 sementes, seção 11). Trabalho futuro: uma calibração feita pelo operador na interface web, sem pose verdadeira.</p>
 </div>
 </section>
 
@@ -634,7 +634,7 @@ y_{k+1} &= y_k + (v_x\sin\psi + v_y\cos\psi)\,\Delta t + \tfrac12(a_x\sin\psi + 
 <ol>
 <li><b>Fechamentos falsos de 2,00 m pela textura do solo</b> (que se repete a cada 2 m): 8 aceitos, ATE 1,38 m contra 0,29 m do EKF sozinho. Solução: ICP com o LiDAR em todo fechamento + otimização robusta; erro 0,11 m.</li>
 <li><b>Falso de 1,8 m entre entrelinhas</b> (iguais até para o LiDAR): detecção global desligada, só proximidade.</li>
-<li><b>LiDAR 3D no ICP no lugar do scan 2D:</b> o scan a 13 cm via um corte fino de colmos e troncos, e entrelinhas davam o mesmo scan. A nuvem 3D trava x, y e yaw.</li>
+<li><b>LiDAR 3D no ICP no lugar do scan 2D:</b> o scan a 15 cm via um corte fino de colmos e troncos, e entrelinhas davam o mesmo scan. A nuvem 3D trava x, y e yaw.</li>
 <li><b>Olival:</b> <code>Icp/MaxTranslation</code> 1,0 m e sem limite de profundidade no grafo. No banco de 2 voltas reprocessado, o erro online da pose caiu de 1,76 m (0,3 m) para 0,61 (0,6), 0,40 (0,8), 0,34 (1,0) e 0,36 m (1,5).</li>
 </ol>
 <p>Bateria final (5 sementes, 2026-11-20): plantação caso 2, ATE 0,10 ± 0,04 m e 100% no alvo; caso 3, 0,22 ± 0,18 m e 91 ± 11% no alvo.</p>
@@ -653,7 +653,7 @@ y_{k+1} &= y_k + (v_x\sin\psi + v_y\cos\psi)\,\Delta t + \tfrac12(a_x\sin\psi + 
 <p>Mais inliers exigidos = menos fechamentos visuais aceitos, mas também menos falsos. Nas fileiras repetitivas o risco é o falso, então subimos de 20 para 25. Muito mais que isso e quase nenhum fechamento visual passaria com 424 × 240 de resolução; quem barra os falsos de verdade é o ICP (correção máxima) e a otimização robusta, não esse número.</p>
 </details>
 <details class="banca"><summary>Por que voxel de 10 cm na nuvem do LiDAR?</summary>
-<p>Reduz a nuvem (~25 mil pontos por volta) a um ponto por célula de 10 cm: o banco não incha e o ICP fica rápido. 10 cm é menor que o que trava o registro (troncos de 20 a 40 cm, copas, relevo) e maior que o ruído do LiDAR (2 cm), então a redução também suaviza o ruído antes de estimar as normais.</p>
+<p>Reduz a nuvem (~15 mil pontos por volta na plantação e ~19 mil no olival) a um ponto por célula de 10 cm: o banco não incha e o ICP fica rápido. 10 cm é menor que o que trava o registro (troncos de 20 a 40 cm, copas, relevo) e maior que o ruído do LiDAR (2 cm), então a redução também suaviza o ruído antes de estimar as normais.</p>
 </details>
 <details class="banca"><summary>O que acontece se aumentar o <code>Icp/MaxTranslation</code> na plantação?</summary>
 <p>Com 0,5 m o ICP passava a "escorregar" ao longo da fileira, que é igual em todo o comprimento, e a aceitar encaixes deslocados: o banco do caso 2 reprocessado ficou pior que sem fechamentos pelo LiDAR. Com 0,2 m (o padrão) todos os fechamentos por proximidade eram recusados, porque a deriva entre passadas chega a ~0,25 m. 0,3 m é o meio-termo medido. No olival, com 7 m entre entrelinhas, 1,0 m foi o melhor (erro online 0,34 m contra 1,76 m com 0,3).</p>
@@ -975,12 +975,22 @@ Sem caminho: <code>sem_caminho</code>. A direção de chegada é a do caminho no
 <tr><td>Caso 4, olival, ida e volta (~160 m)</td><td class="num">1,48 ± 1,24</td><td class="num">3,11 ± 2,94</td><td class="num">100%</td><td class="num">52 ± 24%</td><td class="num">0,6 ± 1,3</td></tr>
 <tr><td>Caso 5, olival, encosta (~115 m)</td><td class="num">1,07 ± 0,32</td><td class="num">1,94 ± 0,72</td><td class="num">100%</td><td class="num">32 ± 11%</td><td class="num">0</td></tr>
 </table></div>
-<p><b>Olival depois das correções</b> (rumo pelas fileiras, ajustes do RTAB-Map, raio calibrado e <code>lateral_correction:=imu</code>; sementes 101 e 303, uma rodada por célula): média dos casos 4 e 5 de ATE 0,70 → 0,59 m, erro máximo 1,31 → 1,11 m e 24 → 28 de 54 waypoints no alvo, partindo de uma bateria final com 1,48 e 1,07 m de ATE nesses casos.</p>
+<p><b>Olival depois das correções</b> (nuvem, 23 a 26/11, as mesmas 5 sementes, uma rodada por semente e configuração, 30 rodadas; todas com o rumo pelas fileiras e os ajustes do RTAB-Map do olival). <b>Antes</b>: só as correções de yaw. <b>Raio + <code>imu</code></b> (o padrão): raio calibrado e o escorregamento pela inclinação. <b>Raio + <code>rows</code></b>: raio calibrado e a posição lateral pelas fileiras. Na bateria final, antes de todas as correções do olival, esses casos tinham 1,48 e 1,07 m de ATE.</p>
+<div class="tabela"><table>
+<tr><th>Caso</th><th>Configuração</th><th class="num">ATE (m)</th><th class="num">Erro máx. (m)</th><th class="num">No alvo ≤ 0,5 m</th></tr>
+<tr><td>Caso 4, olival, ida e volta</td><td>antes</td><td class="num">0,91 ± 0,16</td><td class="num">1,69 ± 0,29</td><td class="num">29 ± 6%</td></tr>
+<tr><td></td><td>raio + <code>imu</code></td><td class="num">0,41 ± 0,11</td><td class="num">0,90 ± 0,22</td><td class="num">67 ± 19%</td></tr>
+<tr><td></td><td>raio + <code>rows</code></td><td class="num">0,67 ± 0,57</td><td class="num">1,42 ± 0,94</td><td class="num">55 ± 17%</td></tr>
+<tr><td>Caso 5, olival, encosta</td><td>antes</td><td class="num">0,63 ± 0,15</td><td class="num">1,21 ± 0,27</td><td class="num">48 ± 18%</td></tr>
+<tr><td></td><td>raio + <code>imu</code></td><td class="num">0,63 ± 0,08</td><td class="num">1,08 ± 0,15</td><td class="num">50 ± 0%</td></tr>
+<tr><td></td><td>raio + <code>rows</code></td><td class="num">0,86 ± 0,11</td><td class="num">1,65 ± 0,17</td><td class="num">42 ± 0%</td></tr>
+</table></div>
+<p>Teste t pareado por semente contra "antes": no caso 4, raio + <code>imu</code> teve ATE menor nas 5 sementes (−0,51 m, IC de 95% de −0,75 a −0,27 m, p = 0,004); no caso 5, empate (p = 0,95). Somando os dois casos, o robô ficou no alvo em 80 dos 135 waypoints com raio + <code>imu</code>, contra 51 antes.</p>
 <h4>Como contar a história</h4>
 <ol>
 <li><b>Plantação:</b> a localização segura; os waypoints perdidos do caso 3 são quase todos o contorno da pedra da cabeceira leste (vão de ~1,5 m com a camada de segurança).</li>
 <li><b>Olival:</b> o Nav2 cumpre tudo, mas o robô chega onde <i>acha</i> que é o alvo. O erro vinha do yaw (4 a 6° nas manobras de cabeceira viravam metros na volta) e, depois de corrigido o yaw, da distância (raio do pneu) e do escorregamento lateral. Cada um foi atacado por um nó (seções 4.3 a 4.5).</li>
-<li><b>O que sobra:</b> 0,4 a 0,8 m de ATE no olival, metade dos waypoints a mais de 0,5 m e rodadas em que o RTAB-Map desvia o <code>map</code> 1 a 2 m na volta com o <code>odom</code> bom. As correções foram validadas em 4 rodadas (sementes 101 e 303); a bateria de 5 sementes está em andamento.</li>
+<li><b>O que sobra:</b> no olival, ATE de 0,41 m no caso 4 e 0,63 m no caso 5, erro máximo perto de 1 m, 41% dos waypoints a mais de 0,5 m do alvo, e rodadas em que o RTAB-Map desvia o <code>map</code> 1 a 2 m na volta com o <code>odom</code> bom. As correções foram validadas em 5 sementes (30 rodadas).</li>
 </ol>
 </section>
 
@@ -1001,7 +1011,7 @@ Sem caminho: <code>sem_caminho</code>. A direção de chegada é a do caminho no
 <tr><td>EKF: Q do yaw (olival)</td><td>1e-5</td><td><code>ekf_row_heading.yaml</code></td><td>0,06: cada medida substitui o yaw, robô ziguezagueia</td></tr>
 <tr><td>Patinagem: tolerância</td><td>0,10 m/s + 30%·|v|</td><td><code>wheel_slip_monitor</code></td><td>menor: alarmes falsos; maior: não detecta patinagem parcial</td></tr>
 <tr><td>Patinagem: janela de entrada</td><td>1,5 s, ≥ 8 leituras, 80%</td><td>idem</td><td>menor: detecta antes mas com alarmes falsos (duravam ~1 s)</td></tr>
-<tr><td>Escorregamento: ganho</td><td>−0,17 / −0,15</td><td><code>wheel_calibration.yaml</code></td><td>medido por mínimos quadrados; explica 33 a 43% do vy real</td></tr>
+<tr><td>Escorregamento: ganho</td><td>−0,15 a −0,17 (5 sementes)</td><td><code>wheel_calibration.yaml</code></td><td>medido por mínimos quadrados; explica 33 a 43% do vy real</td></tr>
 <tr><td>Rumo: período, busca, faixa</td><td>0,4 s; ±8°; 0,2 m</td><td><code>row_heading.py</code></td><td>ver seção 4.4</td></tr>
 <tr><td>Rumo: portões</td><td>qualidade 1,2; 3° do EKF; |ω| &lt; 0,05 rad/s</td><td>idem</td><td>mais frouxos: medidas erradas entram; mais duros: poucas medidas</td></tr>
 <tr><td>Rumo: σ da medida</td><td>1°</td><td>idem</td><td>com o Q de 1e-5, cada medida corrige ~10%</td></tr>
@@ -1051,7 +1061,7 @@ Sem caminho: <code>sem_caminho</code>. A direção de chegada é a do caminho no
 <details class="banca"><summary>Os resultados valem para o robô real?</summary>
 <p>Como prova de conceito e comparação relativa entre métodos no mesmo cenário. O ruído é realista (datasheets) mas gaussiano: faltam buracos de profundidade, reflexos, luz variável, vento e plantas que se movem. Isso piora o VSLAM, mas também o EKF. A calibração foi feita contra a pose verdadeira; no campo seria trena, GNSS RTK ou marcos.</p></details>
 <details class="banca"><summary>Como você sabe que um resultado não é sorte de uma rodada?</summary>
-<p>A bateria final roda cada caso com 5 sementes de ruído (101 a 505, as mesmas em todos os casos), e a tabela dá média ± desvio padrão amostral. As comparações de método no olival ainda são de 2 sementes (uma rodada por célula), e isso é dito como limitação: a variação entre rodadas do RTAB-Map (desviar o <code>map</code> na volta) é do tamanho de algumas diferenças entre métodos. A bateria de 5 sementes do olival está em andamento.</p>
+<p>A bateria final roda cada caso com 5 sementes de ruído (101 a 505, as mesmas em todos os casos), e a tabela dá média ± desvio padrão amostral. No olival, as configurações foram comparadas nas mesmas 5 sementes com teste t pareado por semente: no caso 4, raio + <code>imu</code> foi melhor que antes nas 5 (−0,51 m de ATE, IC de 95% de −0,75 a −0,27 m, p = 0,004); no caso 5 não houve diferença (p = 0,95). A limitação a dizer: é uma rodada por semente e configuração, e a variação entre rodadas do RTAB-Map (desviar o <code>map</code> na volta) é do tamanho de algumas diferenças entre configurações.</p>
 </details>
 <details class="banca"><summary>Por que mudar parâmetros pelo resultado não é "ajustar para o teste"?</summary>
 <p>Cada mudança tem uma causa física diagnosticada antes (o yaw que pulava, a perda de distância nas arrancadas, o ICP que escorregava na fileira) e foi conferida em bancos reprocessados ou em sementes diferentes, não só na rodada que mostrou o problema. A bateria final usa sementes fixas e todas as rodadas, sem escolher as boas. O risco residual existe (os mundos são os mesmos do ajuste) e é uma limitação a dizer: faltam mundos de validação nunca vistos.</p>

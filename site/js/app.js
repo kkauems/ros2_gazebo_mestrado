@@ -346,9 +346,18 @@
   }
 
   // ------------------------------------------------------------ resultados
+  function tabelaResultados(bloco) {
+    return `<h4>${esc(bloco.titulo)}</h4><p class="dica">${bloco.texto}</p>
+        <table class="res"><thead><tr>${bloco.cab.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
+        ${bloco.linhas.map(l => `<tr>${l.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  }
+
   function montarResultados() {
     const max = 3.0;
-    let html = `<p class="dica">Passo 3: 3 rodadas de cada caso com cada método, sensores sem ruído (Webots na nuvem, sem GPU). <b>ATE</b> = erro médio da posição estimada ao longo de todo o percurso.</p>
+    // Primeiro os resultados atuais; depois o passo 3 e o resto do histórico.
+    let html = (window.RESULTADOS_ATUAIS || []).map(tabelaResultados).join('');
+    html += `<h4>Passo 3 (29/10): comparação dos métodos, sensores ideais</h4>
+      <p class="dica">Histórico: 3 rodadas de cada caso com cada método, sensores sem ruído e o scan 2D no ICP (Webots na nuvem, sem GPU). Foi o que levou à escolha do VSLAM; não compare direto com as tabelas acima.</p>
       <table class="res"><thead><tr><th>Método</th><th>No alvo</th><th>ATE (m)</th><th>Erro máx.</th></tr></thead><tbody>`;
     for (const [caso, m, , alvo, ate, dp, emax] of window.RESULTADOS) {
       if (caso) html += `<tr class="caso"><td colspan="4">${caso}</td></tr>`;
@@ -367,11 +376,7 @@
         <li>"No alvo" usa a pose verdadeira: o Nav2 pode achar que chegou estando na entrelinha errada.</li>
       </ul>
       <p class="dica">No 3D (plantação), troque o método para ver a rodada real de cada um: a trilha verde é a pose verdadeira, a colorida é a estimada.</p>`;
-    for (const bloco of window.RESULTADOS_NOVOS || []) {
-      html += `<h4>${esc(bloco.titulo)}</h4><p class="dica">${bloco.texto}</p>
-        <table class="res"><thead><tr>${bloco.cab.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
-        ${bloco.linhas.map(l => `<tr>${l.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
-    }
+    html += (window.RESULTADOS_HISTORICO || []).map(tabelaResultados).join('');
     $('#aba-resultados').innerHTML = html;
   }
 

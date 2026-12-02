@@ -467,7 +467,7 @@
   }
 
   // Olival: rota do caso 4 com velocidade constante, giro no lugar e
-  // parada de 3 s em cada waypoint (sem rodadas medidas ainda).
+  // parada de 3 s em cada waypoint (o 3D não tem trajetória medida do olival).
   function rotaOlival() {
     const seg = [];
     let x = 0, y = 0, yaw = 0, t = 0;
