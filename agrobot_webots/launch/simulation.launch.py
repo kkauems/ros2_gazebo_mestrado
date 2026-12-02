@@ -156,10 +156,16 @@ def noise_seed(context):
 
 
 def world_key(context):
-    """Nome do mundo sem .wbt (olive_grove, plantation_field, ...)."""
+    """
+    Nome do mundo sem .wbt (olive_grove, plantation_field, ...).
+
+    Os mundos do teste de pessoa (<mundo>_pessoa.wbt, gerados pelo
+    teste_pessoa.py) são o mesmo mundo com um Pedestrian: usam a configuração
+    do mundo de origem (rtabmap_<mundo>.yaml, calibração, correção lateral).
+    """
     world = os.path.basename(
         LaunchConfiguration('world_name').perform(context))
-    return os.path.splitext(world)[0]
+    return os.path.splitext(world)[0].removesuffix('_pessoa')
 
 
 def wheel_calibration(context):
@@ -585,14 +591,17 @@ def generate_launch_description():
             return []
         if not flag(context, 'ekf'):
             raise RuntimeError(
-                'vslam:=true precisa de ekf:=true: o RTAB-Map usa a odometria '
-                'do EKF.')
+                'vslam:=true (o padrão) precisa de ekf:=true: o RTAB-Map usa '
+                'a odometria do EKF. Sem o EKF, passe também vslam:=false.')
         if not flag(context, 'camera'):
-            raise RuntimeError('vslam:=true precisa da câmera (camera:=true).')
+            raise RuntimeError(
+                'vslam:=true (o padrão) precisa da câmera (camera:=true). Sem '
+                'a câmera, passe também vslam:=false.')
         if not flag(context, 'lidar3d'):
             raise RuntimeError(
-                'vslam:=true precisa do LiDAR 3D (lidar3d:=true): o RTAB-Map '
-                'usa a nuvem dele no ICP e na grade.')
+                'vslam:=true (o padrão) precisa do LiDAR 3D (lidar3d:=true): '
+                'o RTAB-Map usa a nuvem dele no ICP e na grade. Sem ele, '
+                'passe também vslam:=false.')
         database, mapping = vslam_database(context)
         actions = []
         if mapping:
@@ -605,10 +614,8 @@ def generate_launch_description():
         # Ajustes de um mundo (config/rtabmap_<mundo>.yaml), por cima do
         # rtabmap.yaml: no olival, a correção máxima do ICP e a busca por
         # proximidade sem limite no grafo (ver o arquivo).
-        world = os.path.splitext(os.path.basename(
-            LaunchConfiguration('world_name').perform(context)))[0]
         world_config = os.path.join(
-            webots_share, 'config', f'rtabmap_{world}.yaml')
+            webots_share, 'config', f'rtabmap_{world_key(context)}.yaml')
         world_configs = [world_config] if os.path.isfile(world_config) else []
         if world_configs:
             actions.append(LogInfo(msg=(
@@ -1001,10 +1008,14 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
-        DeclareLaunchArgument('world', default_value='obstacle_arena.wbt'),
+        # Os padrões são a configuração oficial do trabalho: a plantação, o
+        # EKF e o VSLAM (RTAB-Map). A arena e o SLAM por LiDAR (slam:=true,
+        # que com o VSLAM ligado roda só para comparação) são legado; o
+        # SLAM por LiDAR sozinho é slam:=true vslam:=false.
+        DeclareLaunchArgument('world', default_value='plantation_field.wbt'),
         DeclareLaunchArgument('nav', default_value='true'),
         DeclareLaunchArgument('rviz', default_value='true'),
-        DeclareLaunchArgument('ekf', default_value='false'),
+        DeclareLaunchArgument('ekf', default_value='true'),
         DeclareLaunchArgument('slam', default_value='false'),
         DeclareLaunchArgument('waypoints', default_value=''),
         # Confere os waypoints pelas medidas do robô antes da missão e nos
@@ -1023,7 +1034,9 @@ def generate_launch_description():
         DeclareLaunchArgument('data_record', default_value='true'),
         DeclareLaunchArgument('data_dir', default_value=''),
         DeclareLaunchArgument('data_min_distance', default_value='0.3'),
-        DeclareLaunchArgument('vslam', default_value='false'),
+        # vslam exige ekf, camera e lidar3d: desligar um deles pede também
+        # vslam:=false (o launch para com erro se faltar).
+        DeclareLaunchArgument('vslam', default_value='true'),
         DeclareLaunchArgument('vslam_localization', default_value='false'),
         DeclareLaunchArgument('vslam_db', default_value=''),
         DeclareLaunchArgument('rtabmap_viz', default_value='false'),

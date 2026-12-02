@@ -4,9 +4,9 @@
 # rtabmap.yaml.
 #
 # Por quê: na ida pela entrelinha não há nada para fechar laço, e o yaw do
-# EKF deriva (bias do giroscópio, ~0,3 grau por minuto, e erro de escala de
-# 1%, ~2 graus nos dois giros de 90 graus da cabeceira). Na volta, pela
-# entrelinha a 7 m da de ida, a deriva já passa de 0,3 m, e com o
+# EKF deriva (bias do giroscópio, ~0,4 grau por minuto na mediana, e erro de
+# escala de 1%, ~2 graus nos dois giros de 90 graus da cabeceira). Na volta,
+# pela entrelinha a 7 m da de ida, a deriva já passa de 0,3 m, e com o
 # Icp/MaxTranslation da plantação (0,3 m) todo fechamento com a passada de
 # ida era recusado: o erro só crescia (bateria final: 1,5 m de ATE no caso 4,
 # até 8 m numa semente, e o robô no alvo em 52% dos waypoints).

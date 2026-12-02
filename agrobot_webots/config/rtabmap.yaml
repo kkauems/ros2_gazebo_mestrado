@@ -83,13 +83,14 @@
     # também junta as nuvens dos 10 nós vizinhos.
     RGBD/ProximityPathMaxNeighbors: "10"
 
-    # Nuvem do LiDAR 3D: ~25 mil pontos por volta. Cada nó guarda a nuvem
-    # reduzida a uma grade de 10 cm (o banco não incha e o ICP fica leve), com
-    # as normais (10 vizinhos) para o ICP ponto-a-plano.
+    # Nuvem do LiDAR 3D: ~15 mil pontos por volta na plantação e ~19 mil no
+    # olival (logs das baterias). Cada nó guarda a nuvem reduzida a uma grade
+    # de 10 cm (o banco não incha e o ICP fica leve), com as normais
+    # (10 vizinhos) para o ICP ponto-a-plano.
     Mem/LaserScanVoxelSize: "0.1"
     Mem/LaserScanNormalK: "10"
     # ICP 3D ponto-a-plano: o chão, os troncos e as copas viram planos e
-    # cilindros que travam x, y e yaw melhor que o corte a 13 cm do scan 2D.
+    # cilindros que travam x, y e yaw melhor que o corte a 15 cm do scan 2D.
     # Correção máxima de 0,3 m (padrão 0,2): entre uma passada e outra a
     # deriva do EKF chega a ~0,25 m, e com 0,2 m todos os fechamentos por
     # proximidade eram recusados. Com 0,5 m o ICP passava a escorregar ao
