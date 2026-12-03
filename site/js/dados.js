@@ -369,12 +369,12 @@ window.ROTEIRO = [
   },
   {
     titulo: 'Resultados até aqui',
-    texto: '<p>32 rodadas comparando três métodos de localização (sensores ainda sem ruído):</p><ul><li><b>Na plantação</b>, o VSLAM reduziu o erro do EKF <b>pela metade</b> (ATE 0,13 a 0,15 m) e atingiu 15/15 waypoints.</li><li>O <b>SLAM por LiDAR</b> se perdeu nas fileiras repetitivas (ATE acima de 2 m, yaw errado em até 51°): por isso a câmera.</li></ul><p>Com o <b>ruído realista</b>, o VSLAM continua em 15/15 no caso 2, com ATE de 0,16 m. A aba Resultados tem também a camada de segurança.</p>',
+    texto: '<p>Configuração oficial (EKF + VSLAM, ruído realista, LiDAR 3D e camada de segurança), 5 rodadas por caso, uma por semente de ruído:</p><ul><li><b>Plantação</b>: no caso 2, ATE de 0,10 m e o robô no alvo em todos os waypoints; no caso 3 (serpentina), 0,22 m e 91%.</li><li><b>Olival</b>: com o raio das rodas calibrado e o escorregamento pela IMU, o caso 4 foi de 0,91 para <b>0,41 m</b> de ATE (melhor nas 5 sementes) e o robô no alvo de 29% para 67% dos waypoints; no caso 5, 0,63 m.</li></ul><p>No 3D, a rodada do <b>SLAM por LiDAR</b> na comparação dos métodos (passo 3, outubro, sensores ideais): ele se perdeu nas fileiras repetitivas (ATE acima de 2 m, yaw errado em até 51°), e por isso veio a câmera. A aba Resultados tem as tabelas e a camada de segurança.</p>',
     camera: 'cima', camadas: ['trilhas', 'fantasma'], destaque: [], no: 'slam', metodo: 'ekf+slam', mundo: 'plantacao', aba: 'resultados',
   },
   {
     titulo: 'O que vem a seguir',
-    texto: '<p>Os próximos passos estão na aba <b>Próximos passos</b>: as rodadas de comparação da aquisição de fotos, refazer a comparação com o ruído e o LiDAR 3D, o olival e, por fim, o <b>primeiro mapa no campo real</b>.</p>',
+    texto: '<p>Os próximos passos estão na aba <b>Próximos passos</b>: as rodadas de comparação da aquisição de fotos, refazer a comparação dos métodos com o ruído e o LiDAR 3D, a validação no Windows e, por fim, o <b>primeiro mapa no campo real</b>.</p>',
     camera: 'geral', camadas: ['rotulos', 'camdados'], destaque: ['camdados'], mundo: 'olival', aba: 'futuro', parado: true,
   },
 ];
@@ -395,6 +395,8 @@ window.FUTURO = [
       ['Teleoperação com prioridade sobre o Nav2 e mapas com nome', 'teleop:=joy | keyboard, vslam_db:=<nome>'],
       ['Checagem de patinagem das rodas pela odometria visual', 'wheel_slip_monitor'],
       ['Comparação EKF × SLAM LiDAR × VSLAM (passo 3, 32 rodadas, sensores sem ruído)', 'resultados/passo3_comparacao'],
+      ['Bateria final com a configuração oficial: casos 2 a 5, 5 sementes de ruído, LiDAR 3D e camada de segurança', 'scripts/bateria.py, resultados/bateria_final'],
+      ['Olival: rumo pelas fileiras, raio das rodas calibrado e escorregamento encosta abaixo pela IMU, validados em 5 sementes (30 rodadas)', 'caso 4: ATE de 0,91 para 0,41 m'],
       ['Mundos da plantação e do olival, gerados por script', 'plantation_field.wbt, olive_grove.wbt'],
     ],
   },
@@ -403,7 +405,7 @@ window.FUTURO = [
     estado: 'agora',
     itens: [
       ['Rodadas de comparação da aquisição de fotos: casos 2 e 3, EKF × VSLAM', 'cobertura e erro de georreferência por método'],
-      ['Refazer a comparação dos métodos com o ruído e o LiDAR 3D (mais repetições)', 'os resultados do passo 3 são com sensores ideais'],
+      ['Refazer a comparação dos métodos com o ruído e o LiDAR 3D', 'a bateria final já refez o EKF + VSLAM em 5 sementes; o passo 3 é com sensores ideais'],
       ['Validar no Windows/WSL: custo (fator de tempo real) com as câmeras, o LiDAR 3D e o RTAB-Map, o RViz e a página web', 'quase tudo foi validado na nuvem, sem GPU'],
     ],
   },
@@ -411,8 +413,6 @@ window.FUTURO = [
     titulo: 'Simulação e resultados',
     estado: 'proximo',
     itens: [
-      ['Waypoints e rodadas do olival', 'ainda sem rodadas de comparação'],
-      ['Corrigir o deslizamento encosta abaixo no olival, que o EKF não vê', 'erro de até 1,6 m no caso 4'],
       ['Mapear o olival conduzindo e comparar com o mapa da missão automática', 'ATE e erro máximo'],
       ['Testar o joystick no Webots', 'o teclado já foi testado'],
       ['Gravar rosbag e refazer o mapa a partir dele', ''],
@@ -443,7 +443,8 @@ window.FUTURO = [
   },
 ];
 
-// Resultados do passo 3 (resultados/passo3_comparacao/compare.md).
+// Resultados do passo 3 (resultados/passo3_comparacao/compare.md): histórico,
+// 29/10, sensores ideais e o scan 2D no ICP.
 window.RESULTADOS = [
   // caso, método, atingidos, no alvo, ATE, dp, erro máx. médio, yaw máx.
   ['Caso 2: plantação, ida e volta (~26 m)', 'ekf', '13/15', '12/15', 0.29, 0.17, 0.72, 2.4],
@@ -462,15 +463,29 @@ window.METODOS = {
   'ekf+slam': { nome: 'EKF + SLAM LiDAR (comparação)', cor: '--slam' },
 };
 
-// Resultados mais novos (claude/manual.md, seções 3 e 5).
-window.RESULTADOS_NOVOS = [
+// Resultados atuais (claude/manual.md, seções 5 e 7; resultados/ nos arquivos
+// do projeto). Aparecem primeiro na aba Resultados.
+window.RESULTADOS_ATUAIS = [
   {
-    titulo: 'Ruído realista nos sensores',
-    texto: 'Caso 2 na plantação, EKF + VSLAM, 3 rodadas de cada. Com ruído, a IMU deriva e os encoders erram como os de um robô real.',
-    cab: ['Sensores', 'Atingidos', 'ATE (m)', 'Erro máx. (m)', 'Yaw máx.'],
+    titulo: 'Bateria final na plantação (configuração oficial)',
+    texto: 'EKF + VSLAM mapeando do zero, com ruído realista, LiDAR 3D e camada de segurança: 5 rodadas por caso, uma por semente de ruído (101 a 505), na nuvem, em 20/11. <b>ATE</b> = erro (RMS) da posição estimada ao longo de todo o percurso; <b>no alvo</b> = o robô estava de verdade a até 0,5 m do waypoint. Média ± desvio padrão.',
+    cab: ['Caso', 'ATE (m)', 'Erro máx. (m)', 'Atingidos', 'No alvo', 'Paradas'],
     linhas: [
-      ['sem ruído', '15/15', '0,11 ± 0,03', '0,21', '2,3°'],
-      ['com ruído', '15/15', '0,16 ± 0,01', '0,34', '3,4°'],
+      ['Caso 2: ida e volta (~26 m)', '0,10 ± 0,04', '0,20 ± 0,08', '100%', '100%', '0,8 ± 1,1'],
+      ['Caso 3: serpentina (~51 m)', '0,22 ± 0,18', '0,46 ± 0,29', '93 ± 8%', '91 ± 11%', '6,2 ± 4,9'],
+    ],
+  },
+  {
+    titulo: 'Olival: correção da distância e do escorregamento',
+    texto: 'As mesmas 5 sementes, uma rodada por semente e configuração (30 rodadas, 23 a 26/11), todas com as correções de yaw (rumo pelas fileiras e ajustes do RTAB-Map). <b>Antes</b>: só essas correções. <b>Raio + IMU</b> (padrão no olival): raio das rodas calibrado e escorregamento encosta abaixo pela inclinação da IMU. No caso 4, raio + IMU teve ATE menor nas 5 sementes (teste t pareado, p = 0,004); no caso 5, empate. Na bateria final, antes de todas as correções do olival, o ATE era de 1,48 m (caso 4) e 1,07 m (caso 5).',
+    cab: ['Caso', 'Configuração', 'ATE (m)', 'Erro máx. (m)', 'No alvo'],
+    linhas: [
+      ['Caso 4: ida e volta (~160 m)', 'antes', '0,91 ± 0,16', '1,69 ± 0,29', '29 ± 6%'],
+      ['', 'raio + IMU (padrão)', '0,41 ± 0,11', '0,90 ± 0,22', '67 ± 19%'],
+      ['', 'raio + fileiras', '0,67 ± 0,57', '1,42 ± 0,94', '55 ± 17%'],
+      ['Caso 5: encosta (~115 m)', 'antes', '0,63 ± 0,15', '1,21 ± 0,27', '48 ± 18%'],
+      ['', 'raio + IMU (padrão)', '0,63 ± 0,08', '1,08 ± 0,15', '50 ± 0%'],
+      ['', 'raio + fileiras', '0,86 ± 0,11', '1,65 ± 0,17', '42 ± 0%'],
     ],
   },
   {
@@ -482,6 +497,20 @@ window.RESULTADOS_NOVOS = [
       ['operador vai para cima dela', '0,13 m', 'limita a 0,2 m/s a ~1,4 m e para'],
       ['ela cruza a entrelinha (plantação)', '0,70 m', 'limita; o Nav2 chega ao objetivo'],
       ['ela cruza a entrelinha (olival)', '0,49 m', 'limita; o Nav2 chega ao objetivo'],
+    ],
+  },
+];
+
+// Histórico depois do passo 3 (claude/manual.md, seção 3). Aparece depois
+// da tabela do passo 3.
+window.RESULTADOS_HISTORICO = [
+  {
+    titulo: 'Ruído realista nos sensores',
+    texto: 'Histórico: caso 2 na plantação, EKF + VSLAM, 3 rodadas de cada, antes do LiDAR 3D (o ICP usava o scan 2D). Com ruído, a IMU deriva e os encoders erram como os de um robô real.',
+    cab: ['Sensores', 'Atingidos', 'ATE (m)', 'Erro máx. (m)', 'Yaw máx.'],
+    linhas: [
+      ['sem ruído', '15/15', '0,11 ± 0,03', '0,21', '2,3°'],
+      ['com ruído', '15/15', '0,16 ± 0,01', '0,34', '3,4°'],
     ],
   },
 ];

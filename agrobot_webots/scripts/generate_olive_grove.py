@@ -55,7 +55,7 @@ GRID_Y = 84.0
 GRID_SPACING = 0.5
 EDGE_FADE = 8.0
 
-# Relevo irregular (m), somado à encosta. O LiDAR é um plano só, a ~13 cm do
+# Relevo irregular (m), somado à encosta. O LiDAR é um plano só, a ~15 cm do
 # chão, e o Nav2 marca obstáculo até 5 m: quando o robô inclina num calombo,
 # o plano pode bater no chão à frente. O que pesa é a curvatura: ondulação
 # de poucos metros com mais de 2 a 3 cm já dava obstáculo falso a toda hora

@@ -12,10 +12,12 @@ Uso (três terminais, ou o primeiro em segundo plano):
 
     # 1. gera o mundo do cenário em install/.../worlds/<mundo>_pessoa.wbt
     python3 agrobot_webots/scripts/teste_pessoa.py mundo plantacao_parada
-    # 2. simulação (EKF + VSLAM, como sempre; teleop:=keyboard sobe o mux)
+    # 2. simulação (EKF + VSLAM, como sempre; teleop:=keyboard sobe o mux;
+    #    noise_seed:=101 é uma semente calibrada, para o olival rodar com a
+    #    calibração e a correção lateral das missões)
     ros2 launch agrobot_webots simulation.launch.py \
         world:=plantation_field_pessoa.wbt ekf:=true vslam:=true \
-        vslam_db:=teste_pessoa teleop:=keyboard
+        noise_seed:=101 vslam_db:=teste_pessoa teleop:=keyboard
     # 3. a pessoa (controlador extern do Webots) e a medição
     python3 agrobot_webots/scripts/teste_pessoa.py rodar plantacao_parada
 
@@ -154,7 +156,7 @@ def make_world(name):
     print(f'Mundo gerado: {out} (pessoa em {x:.2f}, {y:.2f} do odom).')
     print(f'Rode: ros2 launch agrobot_webots simulation.launch.py '
           f'world:={scenario["world"]}_pessoa.wbt ekf:=true vslam:=true '
-          f'vslam_db:=teste_pessoa teleop:=keyboard')
+          f'noise_seed:=101 vslam_db:=teste_pessoa teleop:=keyboard')
 
 
 def clearance(robot_x, robot_y, yaw, person_x, person_y):
