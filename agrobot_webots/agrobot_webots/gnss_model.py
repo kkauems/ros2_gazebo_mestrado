@@ -54,13 +54,19 @@ SATELLITE_COUNT = 28
 ELEVATION_MASK = math.radians(10.0)
 # Satélite bloqueado se a linha até ele passa por pelo menos isto de copa
 # (m). A borda da copa é rala: um raio que só raspa nela ainda chega.
-FOLIAGE_BLOCK_PATH = 0.4
+FOLIAGE_BLOCK_PATH = 0.3
 
-# Máquina de estados.
+# Máquina de estados. O mínimo teórico do RTK são 5 satélites, mas um
+# receptor de baixo custo só fixa (e segura o fixo) com muitos sinais bons de
+# dupla frequência: perto da folhagem os que sobram chegam atenuados e com
+# multicaminho, e a ambiguidade não fecha. Os limiares abaixo, em satélites
+# livres de copa de uma constelação de 28, são esse indicador (escolhas, não
+# medidas num receptor): no meio da entrelinha do olival a antena vê ~25, na
+# borda da copa ~22 e embaixo dela ~13 (scripts/mapa_gnss.py).
 LOCK_TIME = 2.0             # s visível para a fase voltar a contar no RTK
-FIX_KEEP_SATS = 7           # travados para manter o fixo
-FIX_REGAIN_SATS = 10        # travados para refixar (ver REFIX_TIME_*)
-FLOAT_MIN_SATS = 6          # visíveis para o flutuante (5 = mínimo teórico)
+FIX_KEEP_SATS = 14          # travados para manter o fixo (metade do céu)
+FIX_REGAIN_SATS = 18        # travados para refixar (ver REFIX_TIME_*)
+FLOAT_MIN_SATS = 6          # visíveis para o flutuante
 SINGLE_MIN_SATS = 4         # visíveis para uma posição autônoma
 # Tempo para refixar depois de uma perda: mínimo mais exponencial (s). O
 # ZED-F9P converge em < 10 s com o céu aberto; sob copa leva mais.
