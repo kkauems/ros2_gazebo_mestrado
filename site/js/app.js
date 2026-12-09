@@ -6,6 +6,9 @@
   const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const NO = Object.fromEntries(window.NOS.map(n => [n.id, n]));
+  // Nós com âncora #no-<id> na aba de código comentado (codigo_modelo.html).
+  const NOS_COM_CODIGO = new Set(['driver', 'sync', 'ekf', 'vo', 'slip', 'rtabmap', 'merge',
+    'planner', 'controller', 'velsm', 'wpf', 'bt', 'cm', 'cmlim', 'mux', 'mission', 'recorder']);
   const CAMADAS = [
     ['rotulos', 'Rótulos'], ['lidar', 'Raios do LiDAR de segurança'], ['lidar3d', 'Pontos do LiDAR 3D'],
     ['seguranca', 'Zonas de segurança'], ['rgbd', 'Visão da RGB-D'],
@@ -91,7 +94,8 @@
       <h4>Por quê</h4><p>${n.porque}</p>
       ${partes ? `<h4>Onde age no robô</h4><p>${partes}</p>` : ''}
       <p class="arquivo"><b>Arquivo:</b> <code>${esc(n.arquivo)}</code></p>
-      <p><a class="link-estudo" href="estudo.html#no-${n.id}">Estudar o algoritmo deste nó →</a></p>`;
+      <p><a class="link-estudo" href="estudo.html#no-${n.id}">Estudar o algoritmo deste nó →</a>${
+        NOS_COM_CODIGO.has(n.id) ? ` <a class="link-estudo" href="codigo.html#no-${n.id}">Ver o código comentado →</a>` : ''}</p>`;
     $('#nos-detalhe').hidden = false;
     $('#nos-lista').hidden = true;
     $('#nos-voltar').onclick = fecharNo;

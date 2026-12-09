@@ -1,0 +1,636 @@
+<!doctype html>
+<!-- Modelo de codigo.html. Os trechos de código saem do repositório: veja site/gerar_codigo.py. -->
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Agrobot: código comentado</title>
+  <link rel="stylesheet" href="vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="css/estudo.css">
+</head>
+<body>
+  <header class="topo">
+    <button id="btn-indice" aria-label="Índice">☰ Índice</button>
+    <strong>Agrobot</strong>
+    <nav class="abas" aria-label="Páginas de estudo">
+      <a href="estudo.html">Algoritmos</a>
+      <a href="codigo.html" class="ativa" aria-current="page">Código<span class="longo"> comentado</span></a>
+    </nav>
+    <div class="dir">
+      <a class="btn" href="index.html">← Site 3D</a>
+      <button id="btn-tema" title="Tema claro ou escuro">Tema</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav id="indice" aria-label="Índice">
+      <input id="filtro" type="search" placeholder="Filtrar o índice (ex.: ICP)" aria-label="Filtrar o índice">
+      <ol id="indice-lista"></ol>
+    </nav>
+
+    <main id="texto">
+<h1>O código do Agrobot, trecho por trecho</h1>
+<p class="lead">Os trechos do repositório que implementam os algoritmos do sistema oficial (Webots, EKF, VSLAM com RTAB-Map, Nav2, camada de segurança e missões de waypoints, nos mundos da plantação e do olival). Cada trecho vem com os comentários do que cada parte faz e com links para a explicação do algoritmo na aba <a href="estudo.html">Algoritmos</a>. Lá, cada seção tem um link de volta para cá.</p>
+
+<div class="caixa cuidado"><span class="rot">Como ler</span>
+<p>O código aparece como está na <code>main</code> (os trechos são copiados do repositório por um script, então os números de linha são os do arquivo). Clique num número em <span class="lref-ex">L514</span> nos comentários para destacar a linha; <b>ver no GitHub</b> abre o arquivo inteiro. Os links verdes levam à seção do algoritmo correspondente. Os comentários originais do código ficam em cinza; vale lê-los, porque muitos explicam o porquê de um valor.</p>
+</div>
+
+<!-- ================================================================ -->
+<section id="c-mapa">
+<h2>1. Onde está cada coisa</h2>
+<p>Tudo o que é oficial fica no pacote <code>agrobot_webots/</code>: nós Python em <code>agrobot_webots/agrobot_webots/</code>, parâmetros em <code>config/</code>, o launch em <code>launch/simulation.launch.py</code>, os geradores dos mundos e os scripts de análise em <code>scripts/</code>. Os nós de bibliotecas (robot_localization, RTAB-Map, Nav2) não têm código nosso: o que é nosso neles é a configuração em YAML, e é ela que aparece aqui.</p>
+<div class="tabela"><table>
+<tr><th>Parte do sistema</th><th>Arquivo</th><th>Aqui</th><th>Algoritmo</th></tr>
+<tr><td>Driver do robô (cinemática, sensores, odometria)</td><td><code>agrobot_driver.py</code></td><td><a href="#cod-driver-passo">2.1</a>, <a href="#cod-driver-odom">2.2</a></td><td>{E:no-driver|2.2}</td></tr>
+<tr><td>Ruído dos sensores</td><td><code>sensor_noise.py</code></td><td><a href="#cod-ruido-imu">2.3</a>, <a href="#cod-ruido-outros">2.4</a></td><td>{E:ruido|2.3}, {E:ruido-detalhe|2.4}</td></tr>
+<tr><td>EKF (robot_localization)</td><td><code>config/ekf.yaml</code></td><td><a href="#cod-ekf-entradas">3</a></td><td>{E:no-ekf|3.1}, {E:ekf-detalhe|3.2}</td></tr>
+<tr><td>Odometria visual e checagem de patinagem</td><td><code>slip_detector.py</code>, <code>wheel_slip_monitor.py</code></td><td><a href="#cod-vo">4.1</a> a <a href="#cod-slip-saida">4.3</a></td><td>{E:no-vo|4.1}, {E:no-slip|4.2}</td></tr>
+<tr><td>Escorregamento na encosta</td><td><code>slope_slip.py</code></td><td><a href="#cod-slope">4.4</a></td><td>{E:slope|4.3}</td></tr>
+<tr><td>Rumo pelas fileiras</td><td><code>row_heading.py</code></td><td><a href="#cod-rumo-medida">4.5</a>, <a href="#cod-rumo-no">4.6</a></td><td>{E:rumo|4.4}</td></tr>
+<tr><td>Calibração das rodas</td><td><code>wheel_calibration.py</code></td><td><a href="#cod-calib">4.7</a></td><td>{E:calib|4.5}</td></tr>
+<tr><td>VSLAM (RTAB-Map)</td><td><code>config/rtabmap.yaml</code>, <code>rtabmap_olive_grove.yaml</code></td><td><a href="#cod-vslam-launch">5.1</a> a <a href="#cod-rtab-laco">5.4</a></td><td>{E:no-rtabmap|5.3}</td></tr>
+<tr><td>Junção dos LiDARs</td><td><code>lidar_merge.py</code></td><td><a href="#cod-merge">5.5</a></td><td>{E:no-merge|5.2}</td></tr>
+<tr><td>Grade de ocupação</td><td><code>rtabmap.yaml</code>, <code>stable_map.py</code></td><td><a href="#cod-grade">5.6</a>, <a href="#cod-stable">5.7</a></td><td>{E:grade|5.4}, {E:stable|5.5}</td></tr>
+<tr><td>Nav2</td><td><code>config/nav2_params.yaml</code></td><td><a href="#cod-costmap">6</a></td><td>{E:nav2|6}</td></tr>
+<tr><td>Camada de segurança</td><td><code>config/collision_monitor.yaml</code>, <code>cmd_vel_mux.py</code></td><td><a href="#cod-cm-limit">7</a></td><td>{E:seguranca|7}</td></tr>
+<tr><td>Missões, checagem dos waypoints, fotos</td><td><code>waypoint_mission.py</code>, <code>waypoint_check.py</code>, <code>data_recorder.py</code></td><td><a href="#cod-wp-arquivo">8</a></td><td>{E:missao|8}</td></tr>
+<tr><td>Mundos</td><td><code>scripts/generate_plantation_field.py</code>, <code>generate_olive_grove.py</code></td><td><a href="#cod-mundos">9</a></td><td>{E:no-webots|2.1}</td></tr>
+</table></div>
+
+<p>O caminho de um dado, do sensor à roda, com o arquivo de cada passo:</p>
+<pre>
+Webots ─► agrobot_driver.py (+ sensor_noise.py) ─► /wheel/odom, /imu/data, /scan, /lidar3d/points, câmera
+/wheel/odom ─► wheel_slip_monitor.py ─► slope_slip.py (olival) ─► EKF (ekf.yaml) ─► odom → base_link
+/lidar3d/points ─► row_heading.py (olival) ─► EKF (ekf_row_heading.yaml)
+câmera + /lidar3d/merged (lidar_merge.py) ─► rtabmap (rtabmap.yaml) ─► map → odom ─► stable_map.py ─► grade
+waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► collision_monitor.yaml ─► driver
+</pre>
+</section>
+
+<!-- ================================================================ -->
+<section id="c-sim">
+<h2>2. Simulador e sensores</h2>
+
+<span id="no-driver"></span>
+<h3 id="cod-driver-passo">2.1 O passo do driver: do comando às rodas</h3>
+<p>O <code>agrobot_driver</code> é um plugin do <code>webots_ros2_driver</code>: o Webots chama <code>step()</code> uma vez a cada passo de simulação (32 ms). É ali que o comando de velocidade vira velocidade de roda (cinemática inversa do skid-steer) e que todos os sensores são lidos e publicados, com o mesmo carimbo de tempo.</p>
+<!-- trecho id="cod-driver-passo-t" arquivo="agrobot_webots/agrobot_webots/agrobot_driver.py" de="    def cmd_vel_callback(self, message):" ate="self.publish_data_camera(now, stamp)" -->
+<ul class="notas">
+<li>{L:def cmd_vel_callback..self.last_cmd_time = self.robot.getTime()} Só guarda <i>v</i> e <i>ω</i> do último <code>/cmd_vel</code> e quando ele chegou. Um skid-steer não anda de lado, então <code>linear.y</code> é ignorado.</li>
+<li>{L:rclpy.spin_once..self.last_cmd_time = None} <b>Watchdog:</b> se nenhum comando chega há mais de <code>CMD_VEL_TIMEOUT</code> (1 s de simulação), o robô para. Se o Nav2 ou o operador caírem, o robô não segue com o último comando.</li>
+<li>{L:separation = self.wheel_separation..right_speed = (} <b>Cinemática inversa do diferencial:</b> \(\omega_{E,D} = \dfrac{v \mp \omega\,B_{ef}/2}{r}\), com \(r = 0{,}22\) m e bitola efetiva \(B_{ef} = B \cdot s_B\). O fator \(s_B\) (<code>wheelSeparationScale</code>) existe porque o skid-steer derrapa nas curvas e gira menos que o modelo ideal.</li>
+<li>{L:for motor in self.left_motors..motor.setVelocity(right_speed)} As duas rodas de cada lado recebem a mesma velocidade, como um robô com transmissão por corrente.</li>
+<li>{L:stamp = Time()..self.clock_publisher.publish} Publica o <code>/clock</code>: todos os nós usam o <b>tempo da simulação</b> (<code>use_sim_time</code>). Se o Webots fica mais lento que o tempo real, nada se perde, porque o tempo de todos anda junto.</li>
+<li>{L:self.read_imu()..self.publish_joint_states(stamp)} A ordem importa: a IMU é lida uma vez por passo (com o ruído), e a odometria e a publicação usam essa mesma leitura.</li>
+<li>{L:if now >= self.next_scan_time..self.publish_scan(stamp)} Cada sensor tem seu período (LiDAR de segurança 160 ms, LiDAR 3D e câmera RGB-D 96 ms). Para os de período inteiro em ms, a conta é feita com inteiros ({L:elapsed = round(now * 1000.0) - self.vslam_enable_ms}) para cor e profundidade saírem sempre do mesmo passo, e só depois de 2 períodos, quando a primeira imagem já existe.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-driver} · {E:no-webots}</p>
+
+<h3 id="cod-driver-odom">2.2 Odometria das rodas e a covariância que vai para o EKF</h3>
+<p>Primeiro as constantes de incerteza: elas dizem ao EKF quanto confiar em cada medida. A das rodas não é fixa: cresce com a velocidade, como no modelo de odometria do <i>Probabilistic Robotics</i>.</p>
+<!-- trecho id="cod-driver-cov" arquivo="agrobot_webots/agrobot_webots/agrobot_driver.py" de="# Variâncias da /imu/data" ate="WHEEL_VY_STD_PER_TURN" -->
+<ul class="notas">
+<li>{L:IMU_ORIENTATION_VARIANCE..IMU_ACCEL_VARIANCE} Variâncias da IMU: orientação \((0{,}02\ \text{rad})^2\) (cerca de 1°), giro \((0{,}01\ \text{rad/s})^2\). São o <i>R</i> da IMU no EKF.</li>
+<li>{L:WHEEL_STD_FLOOR..WHEEL_VY_STD_PER_TURN} \(\sigma_{v_x} = 0{,}002 + 0{,}10\,|v|\) e \(\sigma_{v_y} = 0{,}002 + 0{,}05\,|v| + 0{,}05\,|\omega|\). Parado, quase zero (a elipse não cresce); andando e girando, a derrapagem lateral pode ser maior.</li>
+</ul>
+<p>Agora a integração. O driver calcula duas odometrias: a só das rodas (<code>/wheel/odom</code>, a que vai para o EKF) e uma com o yaw da IMU, que só é publicada quando o EKF está desligado.</p>
+<!-- trecho id="cod-driver-int" arquivo="agrobot_webots/agrobot_webots/agrobot_driver.py" de="    def update_odometry(self, separation, now, stamp):" ate="self.publish_wheel_odometry(d_center, d_yaw, dt, stamp)" -->
+<ul class="notas">
+<li>{L:left = sum(s.getValue()..right = sum(s.getValue()} Média dos dois encoders de cada lado (ângulo da roda em rad).</li>
+<li>{L:left = self.noise.wheels.measure('left', left)..right = self.noise.wheels.measure('right', right)} O ruído entra <b>na leitura do sensor</b>, antes de qualquer conta (veja {E:ruido-onde|por que aqui e não no EKF}).</li>
+<li>{L:radius = self.wheel_radius * self.wheel_radius_scale} O raio da odometria é o nominal vezes o fator da calibração (seção <a href="#cod-calib">4.7</a>); o comando dos motores continua com o nominal.</li>
+<li>{L:d_center = (d_left + d_right) / 2.0..d_yaw = (d_right - d_left) / separation} \(\Delta s = \tfrac{\Delta s_D + \Delta s_E}{2}\), \(\Delta\psi = \tfrac{\Delta s_D - \Delta s_E}{B_{ef}}\).</li>
+</ul>
+<!-- trecho id="cod-driver-roda" arquivo="agrobot_webots/agrobot_webots/agrobot_driver.py" de="    def publish_wheel_odometry(self, d_center, d_yaw, dt, stamp):" ate="self.wheel_odom_publisher.publish(odom)" -->
+<ul class="notas">
+<li>{L:mid_yaw = self.wheel_yaw + d_yaw / 2.0..self.wheel_y +=} Integração pelo <b>ponto médio</b>: \(x \mathrel{+}= \Delta s\cos(\psi + \Delta\psi/2)\). Erra menos que usar o yaw do início do passo numa curva.</li>
+<li>{L:v = d_center / dt..w = d_yaw / dt} O EKF usa só as velocidades (<i>v<sub>x</sub></i>, e <i>v<sub>y</sub></i> = 0, que é a restrição de não andar de lado).</li>
+<li>{L:std_vx = WHEEL_STD_FLOOR..odom.twist.covariance[35] = 0.5} A covariância vai <b>na própria mensagem</b>: posições 0 e 7 da matriz 6×6 são <i>v<sub>x</sub></i> e <i>v<sub>y</sub></i>. A 35 (giro) é alta, 0,5, porque o giro medido pelas rodas de um skid-steer erra muito (e o EKF nem o usa).</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-driver} · {E:ekf-detalhe}</p>
+
+<h3 id="cod-ruido-imu">2.3 Ruído da IMU: bias, Gauss-Markov e a deriva do yaw</h3>
+<p>Os sensores do Webots são perfeitos. O <code>sensor_noise.py</code> soma o erro de sensores reais de baixo custo (valores tirados de datasheets, todos 1σ). É um módulo sem ROS, para poder ser testado sozinho.</p>
+<!-- trecho id="cod-ruido-imu-t" arquivo="agrobot_webots/agrobot_webots/sensor_noise.py" de="class GaussMarkov:" ate="self.accel = None if accel is None else" -->
+<ul class="notas">
+<li>{L:def step(self, dt)..return self.value} <b>Processo de Gauss-Markov de 1ª ordem</b> discretizado: \(b_{k+1} = b_k\,e^{-\Delta t/\tau} + \sigma\sqrt{1-e^{-2\Delta t/\tau}}\;n_k\), \(n_k \sim \mathcal N(0,1)\). A variância estacionária fica em \(\sigma^2\): o bias vaga e volta, com correlação \(\tau = 120\) s.</li>
+<li>{L:self.gyro_bias = rng.normal..self.accel_bias = rng.normal} Erros <b>sorteados uma vez por rodada</b> (bias que sobra da calibração, escala de ±1%, offset do acelerômetro). Por isso cada semente se comporta como um robô diferente.</li>
+<li>{L:self.roll_bias = self.accel_bias[1] / G..self.pitch_bias} O offset do acelerômetro vira uma inclinação fixa: 20 mg ≈ 1,1° em roll ou pitch (\(\arcsin(0{,}02) \approx 1{,}15°\)).</li>
+<li>{L:white = math.sqrt(1.0 / dt)} Ruído branco discreto: densidade espectral \(N\) vira desvio por amostra \(N/\sqrt{\Delta t}\). Com 0,01 °/s/√Hz e 32 ms, ≈ 0,056 °/s.</li>
+<li>{L:gyro = (true_gyro * self.gyro_scale..* self.rng.standard_normal(3))} Modelo do giroscópio: \(\tilde\omega = (1+s)\,\omega + b_0 + b_{GM}(t) + n\).</li>
+<li>{L:self.yaw_error += float(gyro[2] - true_gyro[2]) * dt} Sem magnetômetro, o yaw da IMU é a integral do giro: o erro <b>acumula e não volta</b>. O ruído branco cresce com \(\sqrt t\); o bias, com \(t\). É esse termo que motiva o VSLAM e o rumo pelas fileiras.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:ruido} · {E:ruido-detalhe} · {E:ruido-onde}</p>
+
+<h3 id="cod-ruido-outros">2.4 Ruído dos encoders, dos LiDARs e da profundidade</h3>
+<!-- trecho id="cod-ruido-outros-t" arquivo="agrobot_webots/agrobot_webots/sensor_noise.py" de="class WheelEncoderNoise:" ate="        return depth.tobytes()" -->
+<ul class="notas">
+<li>{L:common = rng.normal(0.0, WHEEL_RADIUS_STD)..for side in ('left', 'right')} Raio efetivo errado: 1% comum aos dois lados (vira erro de distância) e 0,3% por lado (faz a odometria curvar sozinha).</li>
+<li>{L:return math.floor(angle * self.scale[side] / self.step) * self.step} Quantização do encoder: 4096 contagens por volta (0,34 mm de rodado).</li>
+<li>{L:self.rng = np.random.default_rng(seed)} <b>Um único gerador com semente</b> para todos os sensores: <code>noise_seed:=N</code> repete a rodada exatamente.</li>
+<li>{L:std = np.maximum(SAFETY_LIDAR_STD_MIN, SAFETY_LIDAR_STD_PER_M * r)} LiDAR de segurança (triangulação): \(\sigma = \max(1\ \text{cm},\ 1\%\cdot r)\). {L:values[self.rng.random(values.size) < SAFETY_LIDAR_DROPOUT] = np.nan} 1% dos raios sai sem leitura (NaN).</li>
+<li>{L:values[finite] += LIDAR3D_RANGE_STD} LiDAR 3D (tempo de voo): 2 cm por ponto, sem depender da distância.</li>
+<li>{L:depth[finite] = z + (DEPTH_NOISE_PER_M2 * z * z} Profundidade estéreo: \(z = fB/d \Rightarrow \sigma_z = \dfrac{z^2}{fB}\,\sigma_d\), com \(f = 447\) px, \(B = 95\) mm, \(\sigma_d = 0{,}1\) px: 2,4 mm a 1 m e 3,8 cm a 4 m. É por isso que o RTAB-Map descarta features além de 5 m.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:ruido-detalhe}</p>
+
+<span id="no-sync"></span>
+<h3 id="cod-camera-info">2.5 A câmera RGB-D: o modelo pinhole publicado pelo driver</h3>
+<!-- trecho id="cod-camera-info-t" arquivo="agrobot_webots/agrobot_webots/agrobot_driver.py" de="    def make_camera_info(width, height, fov, frame):" ate="        return info" -->
+<ul class="notas">
+<li>{L:focal = width / (2.0 * math.tan(fov / 2.0))} Distância focal em pixels a partir do FOV horizontal: \(f = \dfrac{w}{2\tan(\text{FOV}/2)}\).</li>
+<li>{L:cx = (width - 1) / 2.0..cy = (height - 1) / 2.0} Centro óptico na convenção do OpenCV.</li>
+<li>{L:info.k = ..info.p = } Matriz intrínseca \(K\) e de projeção \(P\), sem distorção. A profundidade sai do range finder do Webots com a mesma resolução e FOV da cor, então já está registrada à cor (<code>aligned_depth_to_color</code>, como no realsense-ros).</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-sync} · {E:no-vo}</p>
+</section>
+
+<!-- ================================================================ -->
+<section id="c-ekf">
+<h2>3. EKF: a localização local</h2>
+<p>O EKF é o <code>ekf_node</code> do <code>robot_localization</code>; o nosso código é a configuração. O que importa nela é <b>quais variáveis de cada sensor entram</b> e o <b>ruído de processo</b>.</p>
+
+<span id="no-ekf"></span>
+<h3 id="cod-ekf-entradas">3.1 O que entra no EKF</h3>
+<!-- trecho id="cod-ekf-entradas-t" arquivo="agrobot_webots/config/ekf.yaml" de="ekf_filter_node:" ate="    publish_tf: true" -->
+<ul class="notas">
+<li>{L:frequency: 30.0} O filtro prediz e publica a 30 Hz, entre as medidas.</li>
+<li>{L:two_d_mode: true} Estado efetivo \((x, y, \psi, v_x, v_y, \omega_z)\): z, roll e pitch ficam fora (o EKF é 2D; o terreno inclinado entra pelas correções da seção 4).</li>
+<li>{L:publish_tf: true} O EKF é o dono do TF <code>odom → base_link</code>.</li>
+</ul>
+<!-- trecho id="cod-ekf-sensores" arquivo="agrobot_webots/config/ekf.yaml" de="    # Sem mapa (REP-105)" ate="imu0_remove_gravitational_acceleration" -->
+<ul class="notas">
+<li>{L:world_frame: odom} Este EKF trabalha no <code>odom</code> (REP-105): contínuo, sem saltos, mas com deriva. Quem corrige a deriva é o RTAB-Map, no <code>map → odom</code>.</li>
+<li>{L:odom0: /wheel/odom..true,  true,  false,} Das rodas entram <b>só</b> \(v_x\) e \(v_y\) (a 7ª e a 8ª posições do vetor de 15). A matriz de observação \(H\) só "seleciona" essas componentes. O launch troca o tópico para <code>/wheel/odom_checked</code> ou <code>/wheel/odom_slope</code> (seção <a href="#cod-ekf-cadeia">3.3</a>).</li>
+<li>{L:imu0: /imu/data..false, false, true,} Da IMU entram o <b>yaw</b> e a <b>velocidade de yaw</b>. Aceleração fica fora: integrar duas vezes um acelerômetro MEMS piora a posição em segundos.</li>
+<li>{L:imu0_relative: true} O yaw da IMU é zerado na primeira leitura: o <code>odom</code> nasce alinhado com a frente do robô, o mesmo frame dos arquivos de waypoints.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-ekf} · {E:tf}</p>
+
+<h3 id="cod-ekf-q">3.2 O ruído de processo Q</h3>
+<!-- trecho id="cod-ekf-q-t" arquivo="agrobot_webots/config/ekf.yaml" de="    # Ruído de processo (variância por segundo" ate="0.0, 0.015]" -->
+<ul class="notas">
+<li>{L:dynamic_process_noise_covariance: true} O Q dos estados de pose é escalado pela velocidade: parado, a incerteza não cresce.</li>
+<li>{L:0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,} x e y com <b>Q = 0</b> (as duas primeiras linhas): a incerteza de posição só cresce pela propagação \(F P F^\top\) da incerteza das velocidades e do yaw. Por isso a elipse cresce <b>na direção do movimento</b>.</li>
+<li>{L:0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   1.0,} \(Q_{v_x} = 1{,}0\) (padrão 0,025): o comentário acima explica. Com o valor baixo o filtro levava ~5 passos para acreditar que o robô arrancou, e perdia 4 a 8% da distância em cada entrelinha.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:ekf-detalhe} · {E:no-ekf}</p>
+
+<h3 id="cod-ekf-cadeia">3.3 Como o launch monta a cadeia rodas → correções → EKF</h3>
+<p>O tópico das rodas que o EKF lê depende do mundo e das opções: cada correção é um nó que recebe a odometria das rodas, mexe na velocidade e republica.</p>
+<!-- trecho id="cod-ekf-cadeia-t" arquivo="agrobot_webots/launch/simulation.launch.py" de="    def start_ekf(context):" ate="remappings=[('odometry/filtered', '/odom')]," -->
+<ul class="notas">
+<li>{L:wheels = ('/wheel/odom_checked' if slip_check_on(context)} Com a checagem de patinagem (padrão), o EKF lê <code>/wheel/odom_checked</code>, a saída do <code>wheel_slip_monitor</code>.</li>
+<li>{L:if lateral == 'imu':..wheels = '/wheel/odom_slope'} No olival (com calibração para a semente), o <code>slope_slip</code> entra depois: \(\text{rodas} \to \text{patinagem} \to \text{encosta} \to \text{EKF}\).</li>
+<li>{L:parameters.insert(1, os.path.join(..'ekf_row_heading.yaml'))} Com o rumo pelas fileiras, o <code>ekf_row_heading.yaml</code> é carregado <b>depois</b> do <code>ekf.yaml</code> e sobrescreve só o que muda (seção <a href="#cod-rumo-no">4.6</a>).</li>
+<li>{L:remappings=[('odometry/filtered', '/odom')],} A saída do EKF vira o <code>/odom</code> que o Nav2 usa.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-ekf} · {E:no-slip} · {E:slope} · {E:rumo}</p>
+</section>
+
+<!-- ================================================================ -->
+<section id="c-correcoes">
+<h2>4. Correções da odometria</h2>
+
+<span id="no-vo"></span>
+<h3 id="cod-vo">4.1 rgbd_odometry: a referência para a patinagem</h3>
+<p>A odometria visual do RTAB-Map mede a velocidade pela câmera, sem olhar as rodas. Ela <b>não</b> entra no EKF diretamente: serve só de referência para o detector da seção seguinte.</p>
+<!-- trecho id="cod-vo-t" arquivo="agrobot_webots/config/rtabmap.yaml" de="/rtabmap/rgbd_odometry:" ate="Vis/MinInliers: &quot;15&quot;" -->
+<ul class="notas">
+<li>{L:publish_tf: false} Não publica TF: o <code>odom → base_link</code> é do EKF. O launch remapeia a saída para <code>/vo/odom</code>.</li>
+<li>{L:publish_null_when_lost: true} Perdida, publica uma mensagem com variância 9999, que o detector reconhece e descarta.</li>
+<li>{L:Reg/Force3DoF: "false"} 6 graus de liberdade: preso numa pedra o robô balança, e em 3DoF a câmera se perdia a cada sacudida.</li>
+<li>{L:Odom/Strategy: "0"} Quadro contra mapa local (F2M), com features GFTT/ORB ({L:Vis/FeatureType: "8"}) e PnP com RANSAC por baixo.</li>
+<li>{L:Odom/ResetCountdown: "1"} Perdida, recomeça no quadro seguinte. As primeiras velocidades depois disso saem erradas, e o detector as ignora.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-vo}</p>
+
+<span id="no-slip"></span>
+<h3 id="cod-slip-leitura">4.2 Detecção de patinagem: filtrar cada leitura e votar numa janela</h3>
+<p>A lógica fica no <code>slip_detector.py</code>, sem ROS (testável sozinha). Cada leitura da câmera passa por filtros e é comparada com as rodas; a decisão sai de uma <b>janela</b> de leituras, não de uma só.</p>
+<!-- trecho id="cod-slip-leitura-t" arquivo="agrobot_webots/agrobot_webots/slip_detector.py" de="    def add_reference(self, t, vx, vy, var_x, var_y):" ate="rodas e câmera concordam" -->
+<ul class="notas">
+<li>{L:if not 0.0 < var_x < MAX_REFERENCE_VARIANCE:..return False, ''} <b>Filtro 1:</b> variância inválida (0 ou 9999) = câmera perdida. Marca as próximas <code>skip_after_loss</code> (3) leituras para descarte.</li>
+<li>{L:if self.to_skip > 0:} <b>Filtro 2:</b> logo depois de se perder, a VO dava picos de ~2 m/s para trás. Era a origem dos alarmes falsos.</li>
+<li>{L:if math.hypot(vx, vy) > self.max_reference_speed:} <b>Filtro 3:</b> mais rápido que 0,8 m/s é impossível (o robô anda até 0,5).</li>
+<li>{L:wheel = self.wheel_mean(previous, t)} Compara com a <b>média das rodas no mesmo intervalo</b> entre dois quadros da câmera, não com a última leitura: a câmera chega atrasada, e numa aceleração as duas discordariam sem patinagem.</li>
+<li>{L:difference = math.hypot..disagree = difference > tolerance} Discorda quando \(\lVert \mathbf v_{rodas} - \mathbf v_{VO}\rVert > 0{,}10 + 0{,}30\,\max(|v_{rodas}|, |v_{VO}|)\): uma parte fixa (ruído) e uma proporcional (erro de escala).</li>
+<li>{L:if not self.slipping:..self.start(t)} <b>Entrar:</b> nos últimos 1,5 s, pelo menos 8 leituras válidas e 80% discordando. Os alarmes falsos duravam ~1 s; preso, o robô fica vários segundos.</li>
+<li>{L:count, disagreeing = self.window(t, self.release_time)..self.stop()} <b>Sair:</b> 80% concordando em 1 s. Entrada e saída diferentes formam uma <b>histerese</b>, para não oscilar na fronteira.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-slip}</p>
+
+<h3 id="cod-slip-saida">4.3 O que o EKF recebe durante a patinagem</h3>
+<!-- trecho id="cod-slip-saida-t" arquivo="agrobot_webots/agrobot_webots/slip_detector.py" de="    def wheel_output(self, t):" ate="return vx, vy, var_x + extra, var_y + extra" -->
+<ul class="notas">
+<li>{L:if not self.slipping:} Sem patinagem, <code>None</code>: as rodas passam sem mudança.</li>
+<li>{L:if not self.samples or t - self.samples[-1][0] > self.hold_time:} Sem leitura válida da câmera há mais de 3 s, desiste e devolve as rodas.</li>
+<li>{L:vx = median(s[1] for s in recent)..vy = median} <b>Mediana</b> do último meio segundo: uma leitura ruim sozinha não muda nada.</li>
+<li>{L:var_x = max(..self.min_reference_variance)} Piso de \((5\ \text{cm/s})^2\) na variância: o <code>rgbd_odometry</code> às vezes dá variância quase nula, e o EKF passaria a ignorar o resto.</li>
+<li>{L:extra = (self.hold_std_growth * max(t - last, 0.0)) ** 2} Sem leitura nova, a incerteza cresce 0,1 m/s por segundo.</li>
+</ul>
+<p>O nó ROS só liga isso aos tópicos: recebe a mensagem das rodas, troca a velocidade e a covariância se for o caso, e republica.</p>
+<!-- trecho id="cod-slip-no" arquivo="agrobot_webots/agrobot_webots/wheel_slip_monitor.py" de="    def wheel_callback(self, message):" ate="self.output.publish(message)" -->
+<ul class="notas">
+<li>{L:message.twist.twist.linear.x = vx..message.twist.covariance[7] = var_y} Só a velocidade linear é trocada. O yaw do EKF vem da IMU, que não patina.</li>
+</ul>
+<div class="caixa porque"><span class="rot">Por que um nó entre as rodas e o EKF</span>
+<p>Pôr a câmera direto no EKF com rejeição por Mahalanobis não funciona aqui: durante a patinagem as rodas (30 Hz) puxam o estado, e o teste rejeitaria justamente a câmera, que é quem está certa.</p>
+</div>
+<p class="liga"><span>No estudo</span> {E:no-slip}</p>
+
+<span id="no-slope"></span>
+<h3 id="cod-slope">4.4 slope_slip: escorregamento encosta abaixo</h3>
+<!-- trecho id="cod-slope-f" arquivo="agrobot_webots/agrobot_webots/slope_slip.py" de="def roll_of(q):" ate="return gain * math.sin(roll - offset) * abs(speed)" -->
+<ul class="notas">
+<li>{L:def roll_of(q):..1 - 2 * (q.x * q.x + q.y * q.y))} Roll a partir do quatérnio da IMU: \(\phi = \operatorname{atan2}(2(wx + yz),\ 1 - 2(x^2+y^2))\).</li>
+<li>{L:return gain * math.sin(roll - offset) * abs(speed)} O modelo: \(v_y = g\,\sin(\phi - \phi_0)\,|v_x|\). A componente da gravidade ao longo do eixo lateral é \(\propto \sin\phi\), e o escorregamento só acontece andando (\(|v_x|\)). \(g\) e \(\phi_0\) vêm da calibração.</li>
+</ul>
+<!-- trecho id="cod-slope-cb" arquivo="agrobot_webots/agrobot_webots/slope_slip.py" de="    def odom_callback(self, message):" ate="self.publisher.publish(message)" -->
+<ul class="notas">
+<li>{L:twist.twist.linear.y += vy} Soma ao \(v_y\) das rodas (que era 0).</li>
+<li>{L:std = math.sqrt..twist.covariance[7] = } O desvio de \(v_y\) cresce com metade da correção: o modelo é simples e o solo muda, então o EKF não deve confiar demais nele.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:slope} · {E:calib}</p>
+
+<span id="no-rumo"></span>
+<h3 id="cod-rumo-medida">4.5 row_heading: o ângulo das fileiras na nuvem do LiDAR 3D</h3>
+<p>Num pomar as fileiras são retas e paralelas. O ângulo delas no frame do robô dá o yaw do robô sem deriva. Primeiro, separar obstáculos do chão; depois, procurar a direção em que os pontos se juntam em faixas.</p>
+<!-- trecho id="cod-rumo-medida-t" arquivo="agrobot_webots/agrobot_webots/row_heading.py" de="def obstacle_points(" ate="return float(angles[best]), quality, best in (0, len(angles) - 1)" -->
+<ul class="notas">
+<li>{L:ij = np.floor(points[:, :2] / cell)..np.minimum.at(ground, inverse, points[:, 2])} <b>Chão local:</b> o menor z de cada célula de 1 m. O chão do olival é inclinado e ondulado, então uma altura fixa não serviria.</li>
+<li>{L:keep = (height > min_height) & (height < max_height)} Obstáculo é o que está de 0,3 a 4 m acima do chão local (troncos e copas).</li>
+<li>{L:angles = np.arange(row_angle - gate, row_angle + gate + 1e-9, step)} Ângulos candidatos a até ±8° do previsto, de 0,1 em 0,1°.</li>
+<li>{L:d = -points[:, 0] * math.sin(angle) + points[:, 1] * math.cos(angle)} Projeta cada ponto na <b>normal</b> da direção candidata: \(d_i = -x_i\sin\theta + y_i\cos\theta\).</li>
+<li>{L:counts = np.bincount..scores[i] = (counts * counts).sum()} Histograma em faixas de 0,2 m e nota \(S(\theta) = \sum_b c_b(\theta)^2\). Na direção certa, cada fileira cai em poucas faixas e a soma dos quadrados é máxima (a mesma quantidade de pontos concentrada dá um \(\sum c^2\) maior).</li>
+<li>{L:quality = float(scores[best] / median)} Qualidade = pico sobre a mediana: 1 quer dizer que nenhuma direção se destaca. A medida também é recusada se o pico cair na borda da busca ({L:best in (0, len(angles) - 1)}).</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:rumo}</p>
+
+<h3 id="cod-rumo-no">4.6 row_heading: do ângulo ao yaw que vai para o EKF</h3>
+<!-- trecho id="cod-rumo-yaw" arquivo="agrobot_webots/agrobot_webots/row_heading.py" de="def row_yaw(robot_yaw, azimuth):" ate="    return wrap(azimuth + k * QUARTER - angle)" -->
+<ul class="notas">
+<li>{L:k = round((robot_yaw - azimuth) / QUARTER)} A grade do olival tem linhas nas duas direções: vale o múltiplo de 90° mais perto do yaw previsto.</li>
+<li>{L:return wrap(azimuth + k * QUARTER - angle)} Se as fileiras estão no azimute \(\alpha\) do <code>odom</code> e aparecem no ângulo \(\theta\) no robô, o yaw é \(\psi = \alpha + k\,\tfrac{\pi}{2} - \theta\).</li>
+</ul>
+<!-- trecho id="cod-rumo-cb" arquivo="agrobot_webots/agrobot_webots/row_heading.py" de="    def cloud_callback(self, cloud):" ate="self.sent += 1" -->
+<ul class="notas">
+<li>{L:if self.odom is None or abs(self.odom[1]) > self.max_yaw_rate:} Só mede com o robô quase sem girar: a nuvem leva 0,1 s e giraria junto.</li>
+<li>{L:pose_then = self.odom_at(now)} Usa o yaw do EKF <b>no instante da nuvem</b> como previsão.</li>
+<li>{L:if self.azimuth is None:..return} Nas primeiras nuvens, mede a direção das fileiras no <code>odom</code> (o robô não precisa partir alinhado).</li>
+<li>{L:if (edge or quality < self.min_quality..return} Recusa medida sem pico nítido, na borda, ou a mais de 3° do EKF (a deriva entre duas medidas é bem menor que isso).</li>
+<li>{L:self.publish(wrap(measured + wrap(yaw_now - yaw_then)))} Leva a medida para o instante atual somando o quanto o EKF girou enquanto a nuvem era processada.</li>
+</ul>
+<!-- trecho id="cod-rumo-cal" arquivo="agrobot_webots/agrobot_webots/row_heading.py" de="    def calibrate(self, obstacles, pose):" ate="self.azimuth = math.atan2(s, c) / 4" -->
+<ul class="notas">
+<li>{L:angle, quality, _ = heading_from_points(} Na calibração a busca é larga (±45°).</li>
+<li>{L:c = np.mean([math.cos(4 * a)..self.azimuth = math.atan2(s, c) / 4} <b>Média circular em 4θ</b>: as direções valem módulo 90°, então 44° e −46° são a mesma direção. Multiplicar por 4 torna as duas iguais antes da média, e dividir por 4 depois volta ao ângulo.</li>
+</ul>
+<p>No EKF, a medida das fileiras entra como yaw absoluto e a IMU fica só com a velocidade de giro:</p>
+<!-- trecho id="cod-rumo-ekf" arquivo="agrobot_webots/config/ekf_row_heading.yaml" de="ekf_filter_node:" ate="0.0,   0.0,   0.0,   0.0,   0.0, 0.00001," mais="9" -->
+<ul class="notas">
+<li>{L:imu0_config: [false, false, false,..false, false, true,} A IMU perde o yaw e fica só com \(\omega_z\). Com os dois, o EKF ficaria entre a medida das fileiras e a deriva do giroscópio.</li>
+<li>{L:pose0: /row_heading/pose..false, false, true,} Do <code>/row_heading/pose</code> só o yaw. O nó publica as outras variâncias como \(10^6\) (não usadas).</li>
+<li>{L:0.0,   0.0,   0.0,   0.0,   0.0, 0.00001,} \(Q_\psi = 10^{-5}\) rad²/s (era 0,06): entre duas medidas quem leva o yaw é o giroscópio. Com 0,06 cada medida substituía o yaw inteiro, ele pulava a cada 0,4 s e o robô ziguezagueava. Com \(10^{-5}\) o ganho de Kalman fica pequeno e a média das medidas segura a deriva.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:rumo} · {E:ekf-detalhe}</p>
+
+<span id="no-calib"></span>
+<h3 id="cod-calib">4.7 wheel_calibration: raio efetivo, offset do roll e ganho do escorregamento</h3>
+<p>Uma rodada de ida e volta na entrelinha, com a pose verdadeira do Webots como referência (no campo seria uma trena, um GNSS RTK ou marcos). Só entram os trechos retos.</p>
+<!-- trecho id="cod-calib-f" arquivo="agrobot_webots/agrobot_webots/wheel_calibration.py" de="def roll_offset(roll, heading):" ate="    return gain, explained" -->
+<ul class="notas">
+<li>{L:for k in (0, 1):..pairs.append(((a.mean() + b.mean()) / 2} <b>Offset do roll:</b> na ida e na volta pela mesma entrelinha a encosta inverte o sinal do roll, o offset do sensor não. Então \(\phi_0 = \tfrac{\bar\phi_{ida} + \bar\phi_{volta}}{2}\).</li>
+<li>{L:x = np.sin(np.asarray(roll) - offset) * np.abs(speed)..gain = float(np.dot(x, lateral) / denominator)} <b>Ganho por mínimos quadrados</b> sem intercepto: \(g = \dfrac{\sum x_i y_i}{\sum x_i^2}\), com \(x = \sin(\phi-\phi_0)|v|\) e \(y\) a velocidade lateral verdadeira.</li>
+<li>{L:explained = 1.0 - float(np.var(residual))} Fração explicada (\(R^2\)): 33 a 43% no olival; o resto é o vaivém do controlador.</li>
+</ul>
+<!-- trecho id="cod-calib-res" arquivo="agrobot_webots/agrobot_webots/wheel_calibration.py" de="    def result(self):" ate="        return out" -->
+<ul class="notas">
+<li>{L:wheel = float(np.sum(np.abs(s['wheel']) * s['dt']))..'wheel_radius_scale': truth / wheel,} <b>Raio efetivo:</b> \(s_r = \dfrac{\sum |v_{verd}|\,\Delta t}{\sum |v_{rodas}|\,\Delta t}\), a distância verdadeira sobre a das rodas. O driver multiplica o raio da odometria por ele (seção <a href="#cod-driver-odom">2.2</a>).</li>
+<li>{L:s['wheel'] * out['wheel_radius_scale']} O ganho é ajustado com a velocidade das rodas já corrigida pelo raio.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:calib}</p>
+</section>
+
+<!-- ================================================================ -->
+<section id="c-vslam">
+<h2>5. VSLAM: RTAB-Map com a câmera RGB-D e o LiDAR 3D</h2>
+
+<span id="no-rtabmap"></span>
+<h3 id="cod-vslam-launch">5.1 Como o launch sobe o VSLAM</h3>
+<!-- trecho id="cod-vslam-launch-t" arquivo="agrobot_webots/launch/simulation.launch.py" de="    def start_vslam(context):" ate="nodes = actions + [rgbd_sync_node(config), merge, rtabmap]" -->
+<ul class="notas">
+<li>{L:if not flag(context, 'ekf'):..passe também vslam:=false.')} O VSLAM exige o EKF (é a odometria dele), a câmera e o LiDAR 3D. O launch para com erro se faltar algum.</li>
+<li>{L:world_config = os.path.join(} Ajustes por mundo: <code>rtabmap_olive_grove.yaml</code> é carregado por cima do <code>rtabmap.yaml</code> no olival (seção <a href="#cod-rtab-laco">5.4</a>).</li>
+<li>{L:'Mem/IncrementalMemory': 'true' if mapping else 'false',} Mapeamento (memória incremental, banco novo) ou localização num mapa salvo (o banco não muda).</li>
+<li>{L:rtabmap_remappings = [('scan_cloud', LIDAR_MERGED)]..rtabmap_remappings.append(('map', 'map_rtabmap'))} A nuvem que entra é a do <code>lidar_merge</code>; com o <code>stable_map</code>, a grade do rtabmap vai para outro tópico e o <code>/rtabmap/map</code> passa a ser a grade conferida.</li>
+<li>{L:rtabmap_parameters['RGBD/StartAtOrigin'] = 'true'} Na localização o robô começa no primeiro nó do mapa (a mesma partida do mapeamento).</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-rtabmap} · {E:no-sync}</p>
+
+<h3 id="cod-rtab-entradas">5.2 Entradas, frames e o peso da odometria</h3>
+<!-- trecho id="cod-rtab-entradas-t" arquivo="agrobot_webots/config/rtabmap.yaml" de="/rtabmap/rgbd_sync:" ate="odom_tf_angular_variance: 0.0001" -->
+<ul class="notas">
+<li>{L:approx_sync: false} No <code>rgbd_sync</code>, sincronização <b>exata</b>: o driver carimba cor, profundidade e calibração com o mesmo tempo.</li>
+<li>{L:odom_frame_id: odom} A odometria vem do TF <code>odom → base_link</code>, isto é, do EKF. O RTAB-Map não calcula odometria própria.</li>
+<li>{L:publish_tf: true} Ele é o dono de <code>map → odom</code>: a correção da deriva do EKF.</li>
+<li>{L:subscribe_rgbd: true..subscribe_scan_cloud: true} Entram a imagem RGB-D e a nuvem (sincronização aproximada entre as duas).</li>
+<li>{L:odom_tf_linear_variance: 0.0005..odom_tf_angular_variance: 0.0001} A variância de cada elo de odometria no grafo, medida: 2 cm rms de erro do EKF por elo de ~0,42 m. É o peso \(\Omega^{-1}\) das arestas de odometria na otimização.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-sync} · {E:no-rtabmap} · {E:tf}</p>
+
+<h3 id="cod-rtab-icp">5.3 Registro: visual e depois ICP com o LiDAR 3D</h3>
+<!-- trecho id="cod-rtab-icp-t" arquivo="agrobot_webots/config/rtabmap.yaml" de="    Rtabmap/DetectionRate: &quot;1&quot;" ate="    Kp/MaxDepth: &quot;5.0&quot;" -->
+<ul class="notas">
+<li>{L:Rtabmap/DetectionRate: "1"} Um nó novo por segundo, no máximo. Com odometria externa (EKF), 1 Hz basta.</li>
+<li>{L:Reg/Strategy: "2"} <b>Visual e depois ICP:</b> um fechamento de laço precisa bater na imagem (features + PnP) e também na nuvem 3D. A textura do solo se repete a cada 2 m e a imagem sozinha aceitava fechamentos falsos.</li>
+<li>{L:Mem/LaserScanVoxelSize: "0.1"..Mem/LaserScanNormalK: "10"} Cada nó guarda a nuvem reduzida a 10 cm, com normais (10 vizinhos) para o ICP ponto-a-plano.</li>
+<li>{L:Icp/MaxTranslation: "0.3"} A correção máxima do ICP sobre o chute do EKF: 0,3 m na plantação (a entrelinha vizinha fica a 1,8 m; com 0,5 m o ICP escorregava ao longo da fileira).</li>
+<li>{L:Icp/PointToPlane: "true"} ICP ponto-a-plano: minimiza \(\sum_i \big((R p_i + t - q_i)\cdot n_i\big)^2\), a distância de cada ponto ao plano tangente do correspondente. O chão, os troncos e as copas viram planos e cilindros que travam x, y e yaw.</li>
+<li>{L:Icp/CorrespondenceRatio: "0.025"} Só 2,5% dos pontos precisam casar: com 16 canais a nuvem é esparsa e dois nós da mesma entrelinha casam 6 a 9%.</li>
+<li>{L:Reg/Force3DoF: "true"} x, y e yaw, como o <code>two_d_mode</code> do EKF.</li>
+<li>{L:Vis/MaxDepth: "5.0"} Features a mais de 5 m saem: o erro da profundidade cresce com \(z^2\) (seção <a href="#cod-ruido-outros">2.4</a>).</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-rtabmap}</p>
+
+<h3 id="cod-rtab-laco">5.4 Fechamento de laço só por proximidade e otimização robusta</h3>
+<!-- trecho id="cod-rtab-laco-t" arquivo="agrobot_webots/config/rtabmap.yaml" de="    # Fileiras repetitivas: menos fechamentos" ate="RGBD/AggressiveLoopThr: &quot;1.01&quot;" -->
+<ul class="notas">
+<li>{L:Vis/MinInliers: "25"} 25 inliers do PnP para aceitar o registro visual (padrão 20).</li>
+<li>{L:Optimizer/Robust: "true"} <b>Vertigo</b> (switchable constraints): cada fechamento ganha uma variável \(s_{ij} \in [0,1]\) que a otimização pode desligar se ele não bate com o resto do grafo.</li>
+<li>{L:RGBD/ProximityOdomGuess: "true"} A detecção por proximidade usa a pose do EKF como chute.</li>
+<li>{L:Mem/STMSize: "30"} Os 30 nós mais recentes ficam fora do fechamento: uma passada não fecha consigo mesma.</li>
+<li>{L:Rtabmap/LoopThr: "1.01"} A <b>detecção global</b> (pela aparência, no mapa todo) fica desligada: 1,01 nunca é alcançado. As entrelinhas são iguais para a câmera e para o LiDAR. Sobram os fechamentos por proximidade, perto da pose do EKF.</li>
+</ul>
+<p>No olival, as entrelinhas ficam a 7 m, e a volta do caso 4 já chega com mais de 0,3 m de deriva. Por isso o arquivo do mundo relaxa dois valores:</p>
+<!-- trecho id="cod-rtab-olival" arquivo="agrobot_webots/config/rtabmap_olive_grove.yaml" de="/rtabmap/rtabmap:" ate="RGBD/ProximityMaxGraphDepth" -->
+<ul class="notas">
+<li>{L:Icp/MaxTranslation: "1.0"} Correção de até 1 m (menos de um terço da meia distância entre fileiras, 3,5 m). No banco reprocessado, o erro da pose caiu de 1,76 m (0,3) para 0,34 m (1,0).</li>
+<li>{L:RGBD/ProximityMaxGraphDepth: "0"} Sem limite de profundidade no grafo: a ida fica a mais de 150 elos da volta.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-rtabmap}</p>
+
+<span id="no-merge"></span>
+<h3 id="cod-merge">5.5 lidar_merge: o scan de segurança junto da nuvem 3D</h3>
+<p>O RTAB-Map assina uma nuvem só, para o ICP e para a grade. Este nó monta essa nuvem: os pontos 3D (para o ICP) mais o scan de segurança (para a grade), tirando do scan o que é o chão subindo.</p>
+<!-- trecho id="cod-merge-terreno" arquivo="agrobot_webots/agrobot_webots/lidar_merge.py" de="def terrain_hits(" ate="ground[i] = np.hypot(point[0], point[1]) > seen_from" mais="1" -->
+<ul class="notas">
+<li>{L:close = near[np.hypot..ground[i] = close[:, 2].max() <= point[2] + margin} Um ponto do scan é <b>chão</b> se há pontos 3D a até 15 cm dele (em x, y) e nenhum passa 5 cm acima: um obstáculo de verdade (planta, tronco, pessoa) tem pontos 3D mais altos.</li>
+<li>{L:elif seen_from is not None:..ground[i] = np.hypot(point[0], point[1]) > seen_from} Sem nuvem por perto: perto do robô (o LiDAR 3D não vê abaixo de ~3 m) o ponto fica; longe, sai, porque um obstáculo de verdade apareceria na nuvem.</li>
+</ul>
+<!-- trecho id="cod-merge-pub" arquivo="agrobot_webots/agrobot_webots/lidar_merge.py" de="    def publish(self, cloud, use_scan=True):" ate="points = points[(z <= self.drop_z[0]) | (z > self.drop_z[1])]" -->
+<ul class="notas">
+<li>{L:extra = self.scan_in_cloud_frame(cloud) if use_scan else None} O scan vai para o frame do LiDAR 3D pelo TF no instante de cada um (com o <code>odom</code> como frame fixo): girando a 1 rad/s, 0,16 s de diferença dariam ~9°.</li>
+<li>{L:ground = terrain_hits(..extra = np.concatenate([hits, fill])} Tira os toques no chão e acrescenta os pontos de preenchimento (cada raio sem retorno vira chão a 5 m, para marcar o espaço livre).</li>
+<li>{L:points = points[(z <= self.drop_z[0]) | (z > self.drop_z[1])]} Tira da nuvem 3D a faixa de altura que a grade usa: na grade só entra o scan, e no ICP continua quase toda a nuvem.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-merge} · {E:grade}</p>
+
+<h3 id="cod-grade">5.6 A grade de ocupação: só o LiDAR de segurança</h3>
+<!-- trecho id="cod-grade-t" arquivo="agrobot_webots/config/rtabmap.yaml" de="    Grid/Sensor: &quot;0&quot;" ate="GridGlobal/ProbMiss: &quot;0.47&quot;" -->
+<ul class="notas">
+<li>{L:Grid/Sensor: "0"} A grade vem do LiDAR, não da profundidade.</li>
+<li>{L:Grid/MinGroundHeight: "-0.20"..Grid/MaxObstacleHeight: "0.10"} Faixas de altura no <code>base_link</code>: chão até −0,105 (os pontos de preenchimento do <code>lidar_merge</code>), obstáculo até 0,10 (o scan, a −0,09).</li>
+<li>{L:Grid/RayTracing: "true"} Os raios até cada ponto marcam espaço livre.</li>
+<li>{L:GridGlobal/ProbMiss: "0.47"} <b>Log-odds:</b> cada acerto soma \(\ell_{hit} = \ln\frac{0{,}7}{0{,}3} = 0{,}85\) e cada raio livre soma \(\ell_{miss} = \ln\frac{0{,}47}{0{,}53} = -0{,}12\). São ~7 raios livres para desfazer um acerto. Com o padrão 0,4 (\(-0{,}41\)), dois raios que passavam ao lado apagavam um colmo de 2 cm.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:grade}</p>
+
+<span id="no-stable"></span>
+<h3 id="cod-stable">5.7 stable_map: conferir cada nó antes de somar</h3>
+<p>A grade do rtabmap soma a grade local de todos os nós. Quando uma passada volta deslocada (a deriva entre fechamentos), as fileiras aparecem de novo ao lado e os raios livres apagam as certas. O <code>stable_map</code> monta a mesma grade, mas confere cada nó contra o mapa.</p>
+<!-- trecho id="cod-stable-conf" arquivo="agrobot_webots/agrobot_webots/stable_map.py" de="    def alignment(self, points, x, y, yaw, occupied):" ate="return at_pose, best, best_shift" -->
+<ul class="notas">
+<li>{L:ok[ok] = self.seen[i[ok] * w + j[ok]] >= self.settle} Só contam pontos em células já <b>assentadas</b> (vistas de perto por 3 nós).</li>
+<li>{L:near = np.zeros_like(window)..near[max(-di, 0)} Obstáculos do mapa engordados de <code>match_radius</code> (10 cm): bater = cair a até 10 cm de um obstáculo.</li>
+<li>{L:for dyaw in self.yaw_steps:..frac = hit.mean(axis=1)} Busca exaustiva em x, y (até 0,8 m, de célula em célula) e yaw (até 2,3°): a fração de pontos que bate em cada pose deslocada. É um <i>correlative scan matching</i> sobre a grade.</li>
+<li>{L:return at_pose, best, best_shift} Devolve a fração na pose do nó, a melhor fração e o deslocamento da melhor pose.</li>
+</ul>
+<!-- trecho id="cod-stable-add" arquivo="agrobot_webots/agrobot_webots/stable_map.py" de="    def add(self, x, y, yaw, obstacles, empty):" ate="cleared])," mais="2" -->
+<ul class="notas">
+<li>{L:reach = self.settle_range..close_em = } Só o que está a até 4 m do nó pode assentar ou mudar uma célula assentada: um colmo a 8 m é atingido por poucos raios, e 1° de yaw vira 14 cm.</li>
+<li>{L:score = self.alignment(obstacles, x, y, yaw, occupied)..return score, False} <b>Conferência:</b> se uma pose a pelo menos 0,25 m bate 25 pontos percentuais melhor que a do nó, a passada está desalinhada e o nó fica de fora.</li>
+<li>{L:for flat, delta, close in ((hits, self.hit, True),..self.trusted[flat] += 1} Células ainda não assentadas: atualização de log-odds igual à do RTAB-Map.</li>
+<li>{L:fresh = old_hits[~occupied[old_hits]]..fresh = fresh[~self.near(occupied, fresh, self.same_off)]} Ocupado perto (30 cm) de um obstáculo do mapa é o mesmo obstáculo com erro de pose: não cria célula nova ao lado (a fileira não engorda).</li>
+<li>{L:cleared = old_free[occupied[old_free]]..cleared = cleared[~self.near(node_hits, cleared,} Raio livre só apaga um obstáculo do mapa se o nó não tem ponto ocupado a até 30 cm dali.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:stable}</p>
+</section>
+
+<!-- ================================================================ -->
+<section id="c-nav2">
+<h2>6. Navegação: Nav2</h2>
+<p>Do Nav2, o nosso código é o <code>config/nav2_params.yaml</code> e um launch próprio (<code>launch/navigation.launch.py</code>). Com o VSLAM ligado, o launch troca o frame global para <code>map</code> no planejador, no <code>bt_navigator</code> e no costmap global; o controlador e o costmap local ficam no <code>odom</code>.</p>
+
+<h3 id="cod-costmap">6.1 Costmaps: o /scan, a pegada e a inflação</h3>
+<!-- trecho id="cod-costmap-t" arquivo="agrobot_webots/config/nav2_params.yaml" de="local_costmap:" ate="always_send_full_costmap: true" -->
+<ul class="notas">
+<li>{L:rolling_window: true..height: 4} Janela de 4 × 4 m que anda com o robô (o global é igual, com 24 × 24 m). Não há camada estática: os costmaps não usam a grade do VSLAM.</li>
+<li>{L:footprint: } Pegada retangular de 1,2 × 1,12 m (as rodas saem do chassi).</li>
+<li>{L:min_obstacle_height: -1.0} O LiDAR fica abaixo do <code>base_link</code>; sem isso, todos os pontos seriam descartados.</li>
+<li>{L:inf_is_valid: true} Raio sem retorno também limpa: em lugar aberto (olival) quase tudo ficava desconhecido e o caminho serpenteava.</li>
+<li>{L:cost_scaling_factor: 3.0..inflation_radius: 0.7} Custo de inflação \(c(d) = 252\,e^{-k(d - r_{ins})}\) com \(k = 3\), até 0,7 m do obstáculo.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:costmaps}</p>
+
+<span id="no-planner"></span>
+<h3 id="cod-planner">6.2 Planejador: NavFn</h3>
+<!-- trecho id="cod-planner-t" arquivo="agrobot_webots/config/nav2_params.yaml" de="planner_server:" ate="allow_unknown: true" -->
+<ul class="notas">
+<li>{L:use_astar: false} Dijkstra (função de navegação por propagação de onda) em vez de A*: com a janela de 24 m o custo é pequeno e o caminho é ótimo.</li>
+<li>{L:allow_unknown: true} O desconhecido é passável: no mapeamento, o robô precisa planejar por onde ainda não viu.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-planner}</p>
+
+<span id="no-controller"></span>
+<h3 id="cod-rpp">6.3 Controlador: Regulated Pure Pursuit</h3>
+<!-- trecho id="cod-rpp-t" arquivo="agrobot_webots/config/nav2_params.yaml" de="controller_server:" ate="max_robot_pose_search_dist: 10.0" -->
+<ul class="notas">
+<li>{L:required_movement_radius: 0.3..movement_time_allowance: 15.0} Verificador de progresso: se não andar 0,3 m em 15 s, falha.</li>
+<li>{L:xy_goal_tolerance: 0.15..yaw_goal_tolerance: 0.3} Chegou: a 15 cm e 0,3 rad do alvo (pela pose estimada).</li>
+<li>{L:desired_linear_vel: 0.4..max_lookahead_dist: 1.0} <b>Pure pursuit:</b> mira um ponto do caminho a \(L\) = 0,6 m à frente (fixo: a escala pela velocidade, {L:use_velocity_scaled_lookahead_dist: false}, está desligada) e segue o arco que passa por ele: \(\kappa = \dfrac{2\,y_L}{L^2}\), \(\omega = \kappa\,v\).</li>
+<li>{L:use_collision_detection: true..max_allowed_time_to_collision_up_to_carrot} Projeta o robô ao longo do arco até o ponto mirado (no máximo 1 s à frente) e para se a pegada bater num obstáculo do costmap; o planejador então refaz o caminho.</li>
+<li>{L:use_regulated_linear_velocity_scaling: true..regulated_linear_scaling_min_speed: 0.15} <b>Regulação:</b> em curvas de raio menor que 0,9 m, \(v\) cai proporcionalmente ao raio (mínimo 0,15 m/s).</li>
+<li>{L:use_rotate_to_heading: true..rotate_to_heading_min_angle: 0.6} Se o caminho está a mais de 0,6 rad da frente, gira no lugar primeiro (o skid-steer pode).</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-controller}</p>
+
+<span id="no-velsm"></span><span id="no-wpf"></span><span id="no-bt"></span>
+<h3 id="cod-velsm">6.4 bt_navigator, velocity_smoother e waypoint_follower</h3>
+<!-- trecho id="cod-bt-t" arquivo="agrobot_webots/config/nav2_params.yaml" de="bt_navigator:" ate="wait_for_service_timeout: 1000" -->
+<ul class="notas">
+<li>{L:default_server_timeout: 1000} Cada nó da árvore de comportamento espera até 1 s o servidor aceitar o pedido. Com o padrão (20 ms) e o RTAB-Map pesando a CPU, o objetivo inteiro abortava.</li>
+</ul>
+<!-- trecho id="cod-velsm-t" arquivo="agrobot_webots/config/nav2_params.yaml" de="velocity_smoother:" ate="waypoint_pause_duration: 3000" -->
+<ul class="notas">
+<li>{L:max_velocity: [0.5, 0.0, 1.0]..max_decel: [-1.0, 0.0, -2.0]} Limites de velocidade (0,5 m/s, 1 rad/s) e de aceleração (1 m/s², 2 rad/s²). Em <code>OPEN_LOOP</code>, a rampa parte do último comando, não da odometria.</li>
+<li>{L:stop_on_failure: false} Um waypoint que falha é pulado e aparece em <code>missed_waypoints</code>.</li>
+<li>{L:waypoint_pause_duration: 3000} Parada de 3 s em cada waypoint: o lugar da aquisição de dados.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-bt} · {E:no-velsm} · {E:no-wpf}</p>
+</section>
+
+<!-- ================================================================ -->
+<section id="c-seguranca">
+<h2>7. Camada de segurança</h2>
+<p>Dois <code>collision_monitor</code> em série, entre quem comanda e as rodas: <code>/cmd_vel_raw → limite → /cmd_vel_limited → parada → /cmd_vel</code>. Eles não planejam nada: só reduzem ou cortam a velocidade pedida quando há pontos do <code>/scan</code> dentro de zonas que andam com o robô.</p>
+
+<span id="no-cmlim"></span>
+<h3 id="cod-cm-limit">7.1 collision_monitor_limit: lentidão e aproximação</h3>
+<!-- trecho id="cod-cm-limit-t" arquivo="agrobot_webots/config/collision_monitor.yaml" de="collision_monitor_limit:" ate="      topic: &quot;/scan&quot;" -->
+<ul class="notas">
+<li>{L:source_timeout: 1.0} Sem scan novo há 1 s, o robô para: se o LiDAR cair, nada anda.</li>
+<li>{L:slowdown_zone:..linear_limit: 0.2} <b>Lentidão:</b> algo até 1,4 m à frente (na largura do robô + 10 cm de cada lado) limita a 0,2 m/s.</li>
+<li>{L:min_points: 6} Pelo menos 6 pontos dentro da zona para agir: um colmo dá 1 a 4, uma perna de pessoa a 0,7 m dá ~10.</li>
+<li>{L:approach_zone:..time_before_collision: 1.5} <b>Aproximação:</b> simula a pegada andando com o comando pedido, em passos de 0,1 s, e reduz a velocidade até que nada fique a menos de 1,5 s de colisão. Cuida das curvas e dos giros no lugar.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-cmlim}</p>
+
+<span id="no-cm"></span>
+<h3 id="cod-cm-stop">7.2 collision_monitor: zona de parada que depende da velocidade</h3>
+<!-- trecho id="cod-cm-stop-t" arquivo="agrobot_webots/config/collision_monitor.yaml" apos="# 2º nó: parada." de="collision_monitor:" ate="        theta_max: 10.0" -->
+<ul class="notas">
+<li>{L:cmd_vel_in_topic: /cmd_vel_limited} Recebe o comando já limitado pelo primeiro nó. É por isso que são dois nós: o <code>collision_monitor</code> escolhe a zona de parada pela velocidade que <b>recebe</b>.</li>
+<li>{L:type: "velocity_polygon"} A zona de parada depende do comando, como os campos de proteção da ISO 3691-4.</li>
+<li>{L:forward_slow:..linear_max: 0.21} Devagar (até 0,2 m/s): 0,5 m à frente do robô (x até 1,1). Para parar a essa velocidade bastam ~6 cm.</li>
+<li>{L:forward_fast:..linear_min: 0.21} Rápido: 0,7 m à frente (x até 1,3), porque entre o scan e a roda passam ~0,25 s mais a frenagem.</li>
+<li>{L:rotation:..linear_max: 0.05} Girando no lugar, só a pegada com 5 cm de folga: a zona olha para onde o robô quer ir, então ele pode girar ou recuar para sair de perto de um obstáculo, mas não avançar sobre ele.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-cmlim}</p>
+
+<span id="no-mux"></span>
+<h3 id="cod-mux">7.3 cmd_vel_mux: o operador tem prioridade</h3>
+<!-- trecho id="cod-mux-t" arquivo="agrobot_webots/agrobot_webots/cmd_vel_mux.py" de="class MuxState:" ate="        return self.commands[source]" -->
+<ul class="notas">
+<li>{L:def fresh(self, source, now):..return last is not None and now - last <= self.timeouts[source]} Uma entrada só vale enquanto for recente.</li>
+<li>{L:for source in (TELEOP, NAV):} A ordem é a prioridade: com o operador mandando comandos, o Nav2 é ignorado. Quando o operador solta, o Nav2 volta sem cancelar a missão.</li>
+<li>{L:if source == NONE:..return None} Ninguém recente: o nó para de publicar, e o watchdog do driver (seção <a href="#cod-driver-passo">2.1</a>) para o robô.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-mux}</p>
+</section>
+
+<!-- ================================================================ -->
+<section id="c-missao">
+<h2>8. Missão, checagem e aquisição de dados</h2>
+
+<span id="no-mission"></span>
+<h3 id="cod-wp-arquivo">8.1 Um caso de estudo em YAML e o yaw de cada waypoint</h3>
+<!-- trecho id="cod-wp-caso4" arquivo="agrobot_webots/config/waypoints/caso4_olival_ida_volta.yaml" de="world: olive_grove.wbt" ate="{name: partida" -->
+<ul class="notas">
+<li>{L:world: olive_grove.wbt} O arquivo recusa rodar em outro mundo.</li>
+<li>{L:name: y0_x11..name: y0_x66} Pontos a cada ~11 m: o costmap global tem 24 m e o planejador recusa objetivos fora dele.</li>
+<li>{L:name: cabeceira_leste_y0..name: cabeceira_leste_y7} A manobra de cabeceira: da entrelinha y = 0 para a y = 7.</li>
+</ul>
+<!-- trecho id="cod-wp-yaw" arquivo="agrobot_webots/agrobot_webots/waypoint_mission.py" de="def fill_yaw(waypoints, origin):" ate="wp['yaw'] = math.atan2(wp['y'] - prev['y'], wp['x'] - prev['x'])" -->
+<ul class="notas">
+<li>{L:wp['yaw'] = math.atan2(nxt['y'] - wp['y'], nxt['x'] - wp['x'])} Sem yaw no arquivo, o robô chega olhando para o próximo waypoint (evita um giro desnecessário).</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-mission} · {E:varredura}</p>
+
+<h3 id="cod-wp-envio">8.2 Envio ao Nav2 e registro do erro</h3>
+<!-- trecho id="cod-wp-envio-t" arquivo="agrobot_webots/agrobot_webots/waypoint_mission.py" de="    def try_start(self):" ate="future.add_done_callback(self.goal_response_callback)" -->
+<ul class="notas">
+<li>{L:if self.estimated_pose() is None:..if not self.client.server_is_ready():} Espera o TF do frame global e o Nav2 ativo (o timer tenta a cada segundo).</li>
+<li>{L:if not self.validate_mission():} Antes de mandar, confere todos os waypoints na grade (seção <a href="#cod-wpcheck">8.3</a>). Um ponto inválido cancela a missão.</li>
+<li>{L:goal = FollowWaypoints.Goal()..future = self.client.send_goal_async(} Manda a lista inteira para a ação <code>FollowWaypoints</code> do <code>waypoint_follower</code>, no frame global (<code>map</code> com VSLAM).</li>
+</ul>
+<!-- trecho id="cod-wp-verdade" arquivo="agrobot_webots/agrobot_webots/waypoint_mission.py" de="    def ground_truth_callback(self, message):" ate="yaw_from_quaternion(t.transform.rotation))" -->
+<ul class="notas">
+<li>{L:if self.truth_origin is None:..self.truth = (c * dx + s * dy, -s * dx + c * dy, wrap_angle(yaw - yaw0))} A pose verdadeira (Supervisor do Webots) é levada ao <b>frame da partida</b>: translada pela origem e gira por \(-\psi_0\). É o mesmo frame em que <code>odom</code> e <code>map</code> nascem, então os dois são comparáveis sem alinhamento.</li>
+<li>{L:def estimated_pose(self):..self.frame, self.robot_frame, Time())} A pose estimada é o TF <code>map → base_link</code> (com VSLAM): a composição de <code>map → odom</code> (RTAB-Map) e <code>odom → base_link</code> (EKF).</li>
+</ul>
+<!-- trecho id="cod-wp-registro" arquivo="agrobot_webots/agrobot_webots/waypoint_mission.py" de="    def make_record(self, index):" ate="        return row" -->
+<ul class="notas">
+<li>{L:erro_est_alvo_m=math.hypot} Erro da estimativa até o alvo: o que o Nav2 vê (fica abaixo de 0,15 m quando ele dá o ponto como atingido).</li>
+<li>{L:erro_real_alvo_m=math.hypot} Erro <b>verdadeiro</b> até o alvo: onde o robô realmente parou. É a métrica "no alvo".</li>
+<li>{L:erro_localizacao_m=math.hypot} Erro de localização: estimada contra verdadeira.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-mission} · {E:no-wpf} · {E:metricas}</p>
+
+<span id="no-wpcheck"></span>
+<h3 id="cod-wpcheck">8.3 waypoint_check: o robô cabe, gira e chega?</h3>
+<!-- trecho id="cod-wpcheck-pose" arquivo="agrobot_webots/agrobot_webots/waypoint_check.py" de="def pose_status(" ate="    return OK, None" -->
+<ul class="notas">
+<li>{L:if np.any(values >= grid.occupied):} Algum ponto da pegada (com folga) em célula ocupada: colide.</li>
+<li>{L:if np.count_nonzero(values < 0) > unknown_limit * values.size:} Mais da metade em área desconhecida: não dá para afirmar.</li>
+<li>{L:for angle in turn_angles(yaw_in, yaw_out)[1:]:..return NO_TURN, angle} O Nav2 gira no lugar pelo lado mais curto até o yaw do waypoint: a pegada tem de caber em todos os ângulos do meio, de 5 em 5°.</li>
+</ul>
+<!-- trecho id="cod-wpcheck-plan" arquivo="agrobot_webots/agrobot_webots/waypoint_check.py" de="def plan(grid, start, goal, radius" ate="heapq.heappush(queue, (new + heuristic(ni, nj), new, ni, nj))" mais="1" -->
+<ul class="notas">
+<li>{L:blocked = grid.inflated(radius)} O centro do robô não chega a menos de meia largura de um obstáculo (como o planejador do Nav2).</li>
+<li>{L:def heuristic(i, j):..return max(di, dj) + (math.sqrt(2) - 1.0) * min(di, dj)} <b>A*</b> em 8 vizinhos com a <b>distância octil</b> como heurística: admissível (nunca superestima o custo), então o caminho é ótimo.</li>
+<li>{L:if blocked[nj, ni] and (ni - si) ** 2 + (nj - sj) ** 2 > clear:} Perto da partida, células bloqueadas passam (o robô pode estar encostado num obstáculo).</li>
+</ul>
+<!-- trecho id="cod-wpcheck-leg" arquivo="agrobot_webots/agrobot_webots/waypoint_check.py" de="def check_leg(" ate="    return status, angle, yaw_in" -->
+<ul class="notas">
+<li>{L:yaw_in = arrival_heading(path)} A direção de chegada sai do caminho estimado, não da linha reta: perto de obstáculos o Nav2 chega por outro lado.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:wpcheck}</p>
+
+<span id="no-recorder"></span>
+<h3 id="cod-recorder">8.4 data_recorder: a pose de cada foto</h3>
+<!-- trecho id="cod-recorder-pose" arquivo="agrobot_webots/agrobot_webots/data_recorder.py" de="    def estimated_pose(self, stamp):" ate="return back @ (world_position - origin), back @ world_rotation" -->
+<ul class="notas">
+<li>{L:transform = self.tf_buffer.lookup_transform(..self.frame, CAMERA_FRAME, Time.from_msg(stamp))} Pose estimada da câmera: o TF <code>map → data_camera_optical_frame</code> <b>no carimbo da imagem</b>, não o mais recente.</li>
+<li>{L:world_position = position + rotation @ offset..world_rotation = rotation @ camera_rotation} Pose verdadeira da câmera: a do robô composta com a transformação fixa robô→câmera do URDF, \(T_{mundo}^{cam} = T_{mundo}^{robô}\,T_{robô}^{cam}\).</li>
+<li>{L:back = rot_z(-yaw0)..return back @ (world_position - origin)} Levada ao frame da partida, como no <code>waypoint_mission</code>.</li>
+</ul>
+<!-- trecho id="cod-recorder-foto" arquivo="agrobot_webots/agrobot_webots/data_recorder.py" de="    def save_photo(self, message, estimated):" ate="row['erro_yaw_rad'] = wrap_angle(est['yaw'] - rea['yaw'])" -->
+<ul class="notas">
+<li>{L:if distance < self.min_distance:} Só grava se a câmera andou pelo menos 0,3 m desde a última foto (pela pose estimada): parado, não enche o disco.</li>
+<li>{L:write_png(os.path.join(self.folder, filename), rgb, self.png_level)} PNG sem perdas.</li>
+<li>{L:row['erro_xy_m'] = math.hypot} Cada linha do <code>fotos.csv</code> traz a pose estimada, a verdadeira e o erro: dá para avaliar a georreferência de cada foto.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-recorder}</p>
+
+<h3 id="cod-metricas">8.5 Métricas: ATE, erro máximo e yaw</h3>
+<!-- trecho id="cod-metricas-t" arquivo="agrobot_webots/scripts/summarize_missions.py" de="def summarize(waypoints_path):" ate="'yaw máx.': max(yaw_errors) if yaw_errors else None," -->
+<ul class="notas">
+<li>{L:errors.append(math.hypot(ex - rx, ey - ry))} Erro de posição em cada linha da trajetória (5 Hz).</li>
+<li>{L:ate = math.sqrt(sum(e * e for e in errors) / len(errors))} \(\text{ATE} = \sqrt{\tfrac1N \sum_k \lVert \hat p_k - p_k \rVert^2}\), <b>sem alinhamento</b> de Horn/Umeyama: as duas trajetórias já começam no frame da partida, e o erro de rumo inicial conta.</li>
+<li>{L:diff = yaws[0] - yaws[1]..math.atan2(math.sin(diff), math.cos(diff))} Diferença de ângulos sempre embrulhada em \((-\pi, \pi]\).</li>
+</ul>
+<p>O <code>estatistica_bateria.py</code> usa este resumo e calcula, por caso, média e desvio padrão das rodadas com sementes diferentes, mais as paradas e o "no alvo" (robô de verdade a até 0,5 m do alvo).</p>
+<p class="liga"><span>No estudo</span> {E:metricas}</p>
+</section>
+
+<!-- ================================================================ -->
+<section id="c-mundos">
+<h2>9. Os mundos: plantação e olival</h2>
+<p>Os dois mundos são <b>gerados por script</b> com semente fixa: o <code>.wbt</code> nunca é editado à mão, e rodar o script de novo dá o mesmo arquivo. Os parâmetros ficam no começo de cada script.</p>
+
+<h3 id="cod-mundos">9.1 plantation_field</h3>
+<!-- trecho id="cod-plantacao" arquivo="agrobot_webots/scripts/generate_plantation_field.py" de="# Terreno: grade de 18 x 16 m" ate="BRANCHES_PER_LANE = 1" -->
+<ul class="notas">
+<li>{L:ROW_COUNT = 6..PLANT_SPACING = 0.3} 6 fileiras de 9 m, a 1,8 m uma da outra (o robô tem 1,12 m de largura: sobram ~0,34 m de cada lado).</li>
+<li>{L:UNDULATION = 0.05..UNDULATION_WAVELENGTH = (20.0, 40.0)} Ondulação longa: inclina o robô sem curvar o chão à frente do LiDAR de segurança (que bateria no chão e marcaria obstáculo falso).</li>
+<li>{L:RIDGE_HEIGHT = 0.05..RUT_OFFSET = 0.48} Camalhões sob as fileiras e trilhas de roda na bitola do robô.</li>
+<li>{L:CLODS_PER_LANE = 5..BRANCHES_PER_LANE = 1} Torrões, pedras e galhos abaixo do plano do LiDAR: o robô passa por cima, e eles sacodem a câmera e as rodas.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-webots}</p>
+
+<h3 id="cod-olival">9.2 olive_grove</h3>
+<!-- trecho id="cod-olival-t" arquivo="agrobot_webots/scripts/generate_olive_grove.py" de="SLOPE = 0.05" ate="BIG_ROCKS = 12" -->
+<ul class="notas">
+<li>{L:SLOPE = 0.05} Encosta para norte com declive máximo de 5%: é o que faz o robô escorregar de través (seção <a href="#cod-slope">4.4</a>).</li>
+<li>{L:NOISE_OCTAVES} Relevo irregular em três escalas (12, 4 e 1,5 m), raso nas escalas curtas para o plano do LiDAR não bater no chão.</li>
+<li>{L:TREE_SPACING = 7.0..YOUNG_TREES = 0.12} Grade de 7 × 7 m (10 árvores por fileira, 7 fileiras), com falhas e árvores novas: o padrão que o <code>row_heading</code> procura (seção <a href="#cod-rumo-medida">4.5</a>).</li>
+<li>{L:PRUNING_PILES = 10..BIG_ROCKS = 12} Obstáculos que o LiDAR vê (montes de poda, moroiços, blocos), longe dos waypoints dos casos de estudo.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-webots}</p>
+
+<div class="caixa cuidado"><span class="rot">Fora desta aba</span>
+<p>O SLAM por LiDAR 2D (slam_toolbox, {E:no-slam|seção 10.1 do estudo}), os pacotes do Gazebo e a arena ficam de fora: são legado e servem só de comparação nos resultados.</p>
+</div>
+<p class="rodape">Os trechos são gerados por <code>site/gerar_codigo.py</code> a partir de <code>site/codigo_modelo.html</code> (onde ficam os comentários). Se o código mudar, rode <code>python3 site/gerar_codigo.py</code>: ele copia os trechos de novo e para com erro se algum texto de referência não existir mais.</p>
+</section>
+
+    </main>
+  </div>
+
+  <script src="vendor/katex/katex.min.js"></script>
+  <script src="vendor/katex/auto-render.min.js"></script>
+  <script src="js/estudo.js"></script>
+</body>
+</html>

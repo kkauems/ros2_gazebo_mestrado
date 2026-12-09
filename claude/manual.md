@@ -1041,6 +1041,16 @@ histórico, o passo 3 e a comparação com ruído) e os próximos passos.
   `id` do `dados.js`). O texto fica no próprio HTML; as equações usam o KaTeX em
   `site/vendor/katex/` (funciona sem internet). Se um parâmetro ou resultado mudar, atualize
   a seção correspondente.
+- **Código comentado (`site/codigo.html`, aba ao lado de "Algoritmos"):** os trechos do
+  repositório que implementam cada parte (driver, ruído, EKF, patinagem, encosta, rumo pelas
+  fileiras, calibração, RTAB-Map, lidar_merge, stable_map, Nav2, segurança, missão, fotos,
+  métricas e os dois mundos), com comentários por linha e links para a seção do algoritmo
+  (e de volta: cada seção do estudo citada ganha um link "Código comentado"). Os trechos não
+  são copiados à mão: `site/codigo_modelo.html` guarda os comentários e diz de que arquivo e
+  entre quais textos tirar cada trecho, e `python3 site/gerar_codigo.py` monta o
+  `codigo.html` e os links de volta no `estudo.html`. **Depois de mudar código citado, rode o
+  script**; se um texto de referência sumiu, ele para com erro dizendo qual (ajuste o modelo).
+  Edite os comentários no modelo, nunca no `codigo.html`.
 - **Se o chassi ou as rodadas mudarem:** `python3 site/gerar_dados.py <pasta dos CSVs>`
   regenera `js/malha_chassi.js` e `js/trajetorias.js` (o navegador não deixa uma página
   aberta do disco ler outros arquivos, por isso os dados vão embutidos em `.js`).

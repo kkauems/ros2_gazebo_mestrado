@@ -89,6 +89,18 @@
     if (det) det.open = true;
   }
 
+  // Aba de código: um link L514–521 destaca o intervalo de linhas inteiro.
+  function marcarLinhas(link) {
+    $$('pre.cod .l.marcada').forEach(l => l.classList.remove('marcada'));
+    const m = /^#(.+)-(\d+)$/.exec(link.getAttribute('href'));
+    if (!m) return;
+    const ate = Number(link.dataset.ate || m[2]);
+    for (let n = Number(m[2]); n <= ate; n++) {
+      const linha = document.getElementById(`${m[1]}-${n}`);
+      if (linha) linha.classList.add('marcada');
+    }
+  }
+
   function equacoes() {
     if (!window.renderMathInElement) return;
     window.renderMathInElement($('#texto'), {
@@ -114,6 +126,10 @@
     $('#filtro').addEventListener('input', e => filtrar(e.target.value));
     seguirSecao(itens);
     abrirPerguntaDoLink();
+    document.addEventListener('click', e => {
+      const link = e.target.closest('a.lref');
+      if (link) marcarLinhas(link);
+    });
     // A posição do link (#no-ekf) muda depois que as equações são desenhadas.
     if (location.hash) {
       const alvo = document.getElementById(location.hash.slice(1));
