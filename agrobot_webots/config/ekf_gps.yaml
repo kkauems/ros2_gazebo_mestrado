@@ -1,0 +1,91 @@
+# robot_localization (EKF global) com o GNSS RTK: rodas + IMU + posição do
+# GNSS -> /odometry/gps, no frame map. Usado pelo simulation.launch.py com
+# gps:=true (arranjo de dois EKFs do REP-105: o local, ekf.yaml, continua
+# publicando odom -> base_link).
+#
+# Quem publica map -> odom:
+#   - com vslam:=true (o padrão) é o RTAB-Map, a localização oficial; este nó
+#     roda sem TF (publish_tf false), só para comparar e gravar nos CSVs;
+#   - com vslam:=false (e slam:=false) é este nó: o launch troca publish_tf
+#     para true e o Nav2 planeja no map do GNSS.
+#
+# Entradas: as mesmas rodas do EKF local (o launch troca odom0 para o tópico
+# depois da checagem de patinagem e da correção da encosta), só a velocidade
+# de giro do IMU, e x, y do GNSS (/gps/odometry, do gnss_localizer). O yaw
+# absoluto do IMU fica de fora: ele deriva e não volta, e com o GNSS o yaw
+# fica observável pelo próprio movimento (a posição medida corrige o rumo
+# enquanto o robô anda), como numa fusão GNSS/INS fracamente acoplada.
+#
+# Vetor de estado de cada *_config (15 valores):
+#   [x,  y,  z,
+#    roll, pitch, yaw,
+#    vx, vy, vz,
+#    vroll, vpitch, vyaw,
+#    ax, ay, az]
+
+ekf_gps_node:
+  ros__parameters:
+    use_sim_time: true
+    frequency: 30.0
+    sensor_timeout: 0.2
+    two_d_mode: true
+    publish_tf: false
+
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: map
+
+    # Ruído de processo: como o ekf_map.yaml (x e y com 0,01 escalado pela
+    # velocidade, folga para o escorregamento que as rodas não veem), e vx
+    # com 1,0 como no ekf.yaml (o robô para e arranca num passo).
+    dynamic_process_noise_covariance: true
+    process_noise_covariance: [0.01,  0.01,  0.06,
+                               0.03,  0.03,  0.06,
+                               1.0,   0.025, 0.04,
+                               0.01,  0.01,  0.02,
+                               0.01,  0.01,  0.015]
+    # O map nasce na pose inicial do robô (como o odom e o map do RTAB-Map):
+    # posição e yaw iniciais quase certos.
+    initial_estimate_covariance: [1e-6, 1e-6, 1e-9,
+                                  1e-9, 1e-9, 1e-6,
+                                  1e-3, 1e-3, 1e-9,
+                                  1e-9, 1e-9, 1e-3,
+                                  1e-9, 1e-9, 1e-9]
+
+    # Rodas: vx e vy, como no ekf.yaml (o launch troca o tópico).
+    odom0: /wheel/odom
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, false,
+                   false, false, false]
+    odom0_queue_size: 10
+    odom0_differential: false
+    odom0_relative: false
+
+    # IMU: só a velocidade de yaw.
+    imu0: /imu/data
+    imu0_config: [false, false, false,
+                  false, false, false,
+                  false, false, false,
+                  false, false, true,
+                  false, false, false]
+    imu0_queue_size: 10
+    imu0_differential: false
+    imu0_relative: false
+    imu0_remove_gravitational_acceleration: true
+
+    # GNSS (/gps/odometry, frame map): x e y com a covariância do receptor
+    # (1,5 cm fixo, 0,5 m flutuante, 1,5 m autônomo). Sem rejeição por
+    # Mahalanobis: depois de um trecho flutuante, o primeiro fixo pode estar
+    # longe da estimativa, e é ele que está certo.
+    odom1: /gps/odometry
+    odom1_config: [true,  true,  false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]
+    odom1_queue_size: 10
+    odom1_differential: false
+    odom1_relative: false

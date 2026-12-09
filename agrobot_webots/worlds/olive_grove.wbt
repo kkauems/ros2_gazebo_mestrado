@@ -19,6 +19,8 @@ WorldInfo {
     "Olival tradicional em encosta suave (oliveiras em grade de 7 m, solo pedregoso)"
   ]
   title "olive_grove"
+  gpsCoordinateSystem "WGS84"
+  gpsReference 41.266270 -6.625683 600
   contactProperties [
     ContactProperties {
       material1 "soil"

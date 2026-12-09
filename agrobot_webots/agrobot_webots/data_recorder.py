@@ -36,9 +36,15 @@ Colunas de pose do fotos.csv (est_* estimada, real_* verdadeira):
     qx, qy, qz, qw   orientação do data_camera_optical_frame (z saindo da
                      lente, x para a direita, y para baixo), para projetar
                      pontos na imagem
+
+Com gps (gps:=true no launch), mais quatro colunas: a latitude, a longitude
+e a altitude da antena GNSS e o estado do RTK (fixo, flutuante, autonomo)
+na leitura mais perto do carimbo da foto (até 0,3 s). É a georreferência
+absoluta (WGS84) de cada foto, para cruzar com outros dados do campo.
 """
 
 import csv
+import json
 import math
 import os
 import struct
@@ -53,7 +59,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
-from sensor_msgs.msg import CameraInfo, Image
+from sensor_msgs.msg import CameraInfo, Image, NavSatFix, NavSatStatus
 from std_msgs.msg import String
 from tf2_ros import Buffer, TransformException, TransformListener
 
@@ -82,6 +88,11 @@ CSV_FIELDS = (
     + [f'est_{f}' for f in POSE_FIELDS]
     + [f'real_{f}' for f in POSE_FIELDS]
     + ['erro_xy_m', 'erro_z_m', 'erro_yaw_rad', 'distancia_anterior_m'])
+GPS_FIELDS = ['gps_latitude', 'gps_longitude', 'gps_altitude', 'gps_estado']
+# Leitura do GNSS mais afastada do carimbo da foto que ainda vale (s): o
+# GNSS sai a ~5 Hz.
+GPS_MAX_GAP = 0.3
+GPS_KEEP = 20
 
 # Rotação do data_camera_link para o frame óptico (rpy -pi/2 0 -pi/2 no
 # URDF): colunas são os eixos do óptico escritos no link.
@@ -226,6 +237,8 @@ class DataRecorder(Node):
         self.declare_parameter('min_distance', 0.3)
         self.declare_parameter('png_compression', 6)
         self.declare_parameter('wait_for_mission', False)
+        # Latitude/longitude da antena GNSS em cada foto (gps:=true).
+        self.declare_parameter('gps', False)
 
         self.frame = self.get_parameter('frame').value
         self.robot_frame = self.get_parameter('robot_frame').value
@@ -247,6 +260,14 @@ class DataRecorder(Node):
             Odometry, GROUND_TRUTH_TOPIC, self.ground_truth_callback, 50)
         self.create_subscription(
             String, SESSION_TOPIC, self.session_callback, SESSION_QOS)
+        self.gps = bool(self.get_parameter('gps').value)
+        self.gps_fixes = []            # (carimbo ns, lat, lon, alt, estado)
+        self.gps_state = ''
+        if self.gps:
+            self.create_subscription(
+                NavSatFix, '/gps/fix', self.gps_fix_callback, 10)
+            self.create_subscription(
+                String, '/gps/rtk_state', self.gps_state_callback, 10)
 
         self.camera_info = None
         self.ground_truth = {}         # carimbo (ns) -> (posição, rotação)
@@ -322,6 +343,31 @@ class DataRecorder(Node):
         self.ground_truth[key] = (position, rotation)
         if len(self.ground_truth) > GROUND_TRUTH_KEEP:
             del self.ground_truth[min(self.ground_truth)]
+
+    def gps_state_callback(self, message):
+        try:
+            self.gps_state = json.loads(message.data).get('estado', '')
+        except ValueError:
+            pass
+
+    def gps_fix_callback(self, message):
+        if message.status.status < NavSatStatus.STATUS_FIX:
+            return
+        self.gps_fixes.append((stamp_ns(message.header.stamp),
+                               message.latitude, message.longitude,
+                               message.altitude, self.gps_state))
+        del self.gps_fixes[:-GPS_KEEP]
+
+    def gps_columns(self, stamp):
+        """Colunas GPS_FIELDS da leitura mais perto do carimbo da foto."""
+        key = stamp_ns(stamp)
+        best = min(self.gps_fixes, key=lambda f: abs(f[0] - key),
+                   default=None)
+        if best is None or abs(best[0] - key) > GPS_MAX_GAP * 1e9:
+            return {}
+        return {'gps_latitude': f'{best[1]:.9f}',
+                'gps_longitude': f'{best[2]:.9f}',
+                'gps_altitude': f'{best[3]:.3f}', 'gps_estado': best[4]}
 
     def image_callback(self, message):
         if not self.recording:
@@ -439,6 +485,8 @@ class DataRecorder(Node):
             row['erro_z_m'] = est['z'] - rea['z']
             row['erro_yaw_rad'] = wrap_angle(est['yaw'] - rea['yaw'])
         row['distancia_anterior_m'] = '' if distance is None else distance
+        if self.gps:
+            row.update(self.gps_columns(message.header.stamp))
         self.csv_writer.writerow({
             k: (f'{v:.4f}' if isinstance(v, float) else v)
             for k, v in row.items()})
@@ -466,7 +514,9 @@ class DataRecorder(Node):
                     f'z: {position[2]:.6f}\nyaw: {yaw:.6f}\n')
         self.csv_file = open(
             os.path.join(self.folder, 'fotos.csv'), 'w', newline='')
-        self.csv_writer = csv.DictWriter(self.csv_file, fieldnames=CSV_FIELDS)
+        self.csv_writer = csv.DictWriter(
+            self.csv_file,
+            fieldnames=CSV_FIELDS + (GPS_FIELDS if self.gps else []))
         self.csv_writer.writeheader()
 
     def close_output(self):

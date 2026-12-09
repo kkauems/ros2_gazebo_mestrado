@@ -18,6 +18,13 @@ Colunas:
   começam no mesmo frame, o da partida);
 - erro máx.: maior erro de localização na trajetória (m);
 - yaw máx.: maior erro de orientação na trajetória (graus).
+
+Rodadas com o GNSS RTK (gps:=true) ganham mais três colunas:
+- ATE GNSS e máx. GNSS: o mesmo, para a estimativa do EKF global com o
+  GNSS (gps_ekf_*), que na rodada com VSLAM roda em paralelo, só para
+  comparar;
+- % fixo: fração da trajetória com o RTK fixo (o resto é flutuante,
+  autônomo, sem sinal ou antes do alinhamento).
 """
 
 import argparse
@@ -46,6 +53,8 @@ def summarize(waypoints_path):
     last = waypoints[-1]
     errors = []
     yaw_errors = []
+    gps_errors = []
+    gps_states = []
     trajectory_path = waypoints_path.replace('_waypoints.csv',
                                              '_trajetoria.csv')
     if os.path.exists(trajectory_path):
@@ -60,6 +69,13 @@ def summarize(waypoints_path):
                 diff = yaws[0] - yaws[1]
                 yaw_errors.append(abs(math.degrees(
                     math.atan2(math.sin(diff), math.cos(diff)))))
+            if 'gps_estado' in row:
+                gps_states.append(row['gps_estado'])
+                values = [number(row[k]) for k in
+                          ('gps_ekf_x', 'gps_ekf_y', 'real_x', 'real_y')]
+                if None not in values:
+                    gx, gy, rx, ry = values
+                    gps_errors.append(math.hypot(gx - rx, gy - ry))
     ate = math.sqrt(sum(e * e for e in errors) / len(errors)) if errors \
         else None
     return {
@@ -73,6 +89,11 @@ def summarize(waypoints_path):
         'ATE': ate,
         'erro máx.': max(errors) if errors else None,
         'yaw máx.': max(yaw_errors) if yaw_errors else None,
+        'ATE GNSS': (math.sqrt(sum(e * e for e in gps_errors)
+                               / len(gps_errors)) if gps_errors else None),
+        'máx. GNSS': max(gps_errors) if gps_errors else None,
+        '% fixo': (100.0 * gps_states.count('fixo') / len(gps_states)
+                   if gps_states else None),
     }
 
 
@@ -100,6 +121,8 @@ def main():
                   key=lambda r: (r['caso'], r['modo'], r['data']))
     columns = ['caso', 'modo', 'data', 'atingidos', 'tempo', 'distância',
                'erro final', 'ATE', 'erro máx.', 'yaw máx.']
+    if any(row['% fixo'] is not None for row in rows):
+        columns += ['ATE GNSS', 'máx. GNSS', '% fixo']
     print('| ' + ' | '.join(columns) + ' |')
     print('|' + '---|' * len(columns))
     for row in rows:
@@ -107,7 +130,7 @@ def main():
         for column in columns:
             value = row[column]
             if isinstance(value, float):
-                digits = 0 if column == 'tempo' else \
+                digits = 0 if column in ('tempo', '% fixo') else \
                     1 if column == 'yaw máx.' else 2
                 value = f'{value:.{digits}f}'
             cells.append('' if value is None else str(value))

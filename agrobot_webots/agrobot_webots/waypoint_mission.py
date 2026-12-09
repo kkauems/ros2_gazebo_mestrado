@@ -36,6 +36,11 @@ o nó sozinho, o padrão é ~/.ros/agrobot_missions):
 A pose verdadeira vem de /ground_truth/odom (Supervisor do Webots), trazida
 para o frame da partida. Ela só é usada para medir, nunca para navegar.
 
+Com gps (o launch liga com gps:=true), os CSVs ganham as colunas do GNSS
+RTK: o estado da solução e os satélites (/gps/rtk_state), a posição do
+GNSS no map (/gps/odometry, gnss_localizer) e a estimativa do EKF global com
+o GNSS (/odometry/gps). Todas no frame da partida, como est_* e real_*.
+
 Com data_camera (o launch liga com data_camera:=true), a câmera de aquisição
 fica desligada fora das missões: no início de cada missão o nó a liga
 (/data_camera/enable) e manda o prefixo <caso>_<modo>_<data> dos CSVs para o
@@ -120,6 +125,18 @@ TRAJECTORY_FIELDS = [
     't_s', 'waypoint_atual', 'est_x', 'est_y', 'est_yaw',
     'real_x', 'real_y', 'real_yaw',
 ]
+# Com gps: acrescentadas às duas tabelas.
+GPS_TRAJECTORY_FIELDS = [
+    'gps_estado', 'gps_visiveis', 'gps_x', 'gps_y',
+    'gps_ekf_x', 'gps_ekf_y', 'gps_ekf_yaw',
+]
+GPS_WAYPOINT_FIELDS = [
+    'gps_estado', 'gps_ekf_x', 'gps_ekf_y', 'gps_ekf_yaw',
+    'erro_localizacao_gps_m',
+]
+# Uma medida do GNSS mais velha que isto (s) fica vazia no CSV (sem sinal ou
+# antes do alinhamento).
+GPS_MAX_AGE = 1.0
 
 
 def wrap_angle(angle):
@@ -190,6 +207,8 @@ class WaypointMission(Node):
         # Liga a câmera de aquisição e a gravação das fotos só durante as
         # missões (data_camera:=true no launch).
         self.declare_parameter('data_camera', False)
+        # Grava o GNSS RTK nos CSVs (gps:=true no launch).
+        self.declare_parameter('gps', False)
         # Checagem dos waypoints pelas medidas do robô (waypoint_check.py):
         # recusa um ponto onde a pegada bate num obstáculo ou onde o robô não
         # consegue girar da direção em que chega até a de saída. A grade é o
@@ -275,6 +294,17 @@ class WaypointMission(Node):
         self.truth = None          # pose verdadeira no frame da partida
         self.create_subscription(
             PointStamped, '/clicked_point', self.clicked_point_callback, 10)
+        self.gps = bool(self.get_parameter('gps').value)
+        self.gps_state = None       # (estado, visíveis, t)
+        self.gps_fix = None         # (x, y, t) do /gps/odometry
+        self.gps_ekf = None         # (x, y, yaw, t) do /odometry/gps
+        if self.gps:
+            self.create_subscription(
+                String, '/gps/rtk_state', self.gps_state_callback, 10)
+            self.create_subscription(
+                Odometry, '/gps/odometry', self.gps_fix_callback, 10)
+            self.create_subscription(
+                Odometry, '/odometry/gps', self.gps_ekf_callback, 10)
         self.create_service(Trigger, '~/start', self.start_service)
         self.create_service(Trigger, '~/undo', self.undo_service)
         self.create_service(Trigger, '~/clear', self.clear_service)
@@ -329,6 +359,47 @@ class WaypointMission(Node):
                     self.truth[0] - self.last_truth_xy[0],
                     self.truth[1] - self.last_truth_xy[1])
             self.last_truth_xy = self.truth[:2]
+
+    # GNSS RTK --------------------------------------------------------------
+
+    def gps_state_callback(self, message):
+        try:
+            data = json.loads(message.data)
+        except ValueError:
+            return
+        self.gps_state = (data.get('estado', ''), data.get('visiveis', ''),
+                          self.now_s())
+
+    def gps_fix_callback(self, message):
+        p = message.pose.pose.position
+        self.gps_fix = (p.x, p.y, self.now_s())
+
+    def gps_ekf_callback(self, message):
+        p = message.pose.pose.position
+        yaw = yaw_from_quaternion(message.pose.pose.orientation)
+        self.gps_ekf = (p.x, p.y, yaw, self.now_s())
+
+    def gps_columns(self, waypoint=False):
+        """Colunas do GNSS para uma linha dos CSVs (vazias se velhas)."""
+        now = self.now_s()
+
+        def fresh(value):
+            return value if value and now - value[-1] <= GPS_MAX_AGE else None
+
+        state, fix, ekf = (fresh(self.gps_state), fresh(self.gps_fix),
+                           fresh(self.gps_ekf))
+        row = {'gps_estado': state[0] if state else ''}
+        if ekf:
+            row.update(gps_ekf_x=ekf[0], gps_ekf_y=ekf[1], gps_ekf_yaw=ekf[2])
+        if waypoint:
+            if ekf and self.truth:
+                row['erro_localizacao_gps_m'] = math.hypot(
+                    ekf[0] - self.truth[0], ekf[1] - self.truth[1])
+            return row
+        row['gps_visiveis'] = state[1] if state else ''
+        if fix:
+            row.update(gps_x=fix[0], gps_y=fix[1])
+        return row
 
     def estimated_pose(self):
         try:
@@ -786,6 +857,8 @@ class WaypointMission(Node):
                 erro_localizacao_m=math.hypot(est[0] - real[0],
                                               est[1] - real[1]),
                 erro_localizacao_yaw_rad=abs(wrap_angle(est[2] - real[2])))
+        if self.gps:
+            row.update(self.gps_columns(waypoint=True))
         return row
 
     def record_trajectory(self):
@@ -793,21 +866,27 @@ class WaypointMission(Node):
             return
         est = self.estimated_pose()
         real = self.truth
-        self.trajectory_rows.append({
+        row = {
             't_s': self.now_s() - self.start_time,
             'waypoint_atual': self.current + 1,
             'est_x': est[0] if est else '', 'est_y': est[1] if est else '',
             'est_yaw': est[2] if est else '',
             'real_x': real[0] if real else '', 'real_y': real[1] if real else '',
             'real_yaw': real[2] if real else '',
-        })
+        }
+        if self.gps:
+            row.update(self.gps_columns())
+        self.trajectory_rows.append(row)
 
     def write_csv(self):
         os.makedirs(self.output_dir, exist_ok=True)
         prefix = os.path.join(self.output_dir, self.prefix)
+        extra = ((GPS_WAYPOINT_FIELDS, GPS_TRAJECTORY_FIELDS) if self.gps
+                 else ([], []))
         for suffix, fields, rows in (
-                ('waypoints', WAYPOINT_FIELDS, self.records),
-                ('trajetoria', TRAJECTORY_FIELDS, self.trajectory_rows)):
+                ('waypoints', WAYPOINT_FIELDS + extra[0], self.records),
+                ('trajetoria', TRAJECTORY_FIELDS + extra[1],
+                 self.trajectory_rows)):
             with open(f'{prefix}_{suffix}.csv', 'w', newline='') as out:
                 writer = csv.DictWriter(out, fieldnames=fields)
                 writer.writeheader()
