@@ -104,21 +104,29 @@ def offset(latitude, longitude, d_east, d_north):
                     south=latitude < 0.0)
 
 
-def fit_rigid_2d(source, target):
+def fit_rigid_2d(source, target, anchor=None):
     """
     Rotação e translação 2D (sem escala) que levam source a target no
     sentido dos mínimos quadrados (Kabsch/Umeyama): target ~ R source + t.
 
-    source, target: listas de (x, y) pareados. Devolve (theta, tx, ty, rms)
-    com rms o resíduo em metros.
+    source, target: listas de (x, y) pareados. anchor: um par
+    ((x, y) em source, (x, y) em target) que tem que casar exatamente; a
+    rotação sai dos vetores a partir dele. É o caso do alinhamento do GNSS:
+    o map nasce na pose de partida, então o ponto da partida fixa a
+    translação, e um erro de escala da odometria (raio das rodas) não a
+    desloca. Sem anchor, usa os centroides. Devolve (theta, tx, ty, rms) com
+    rms o resíduo em metros.
     """
     n = len(source)
     if n < 2 or n != len(target):
         raise ValueError('fit_rigid_2d precisa de 2 ou mais pares.')
-    sx = sum(p[0] for p in source) / n
-    sy = sum(p[1] for p in source) / n
-    tx = sum(p[0] for p in target) / n
-    ty = sum(p[1] for p in target) / n
+    if anchor is None:
+        sx = sum(p[0] for p in source) / n
+        sy = sum(p[1] for p in source) / n
+        tx = sum(p[0] for p in target) / n
+        ty = sum(p[1] for p in target) / n
+    else:
+        (sx, sy), (tx, ty) = anchor
     # Covariância cruzada: o ângulo que a maximiza.
     sxx = sxy = 0.0
     for (ax, ay), (bx, by) in zip(source, target):

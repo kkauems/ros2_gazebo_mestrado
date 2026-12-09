@@ -10,8 +10,9 @@ diferenças que o Agrobot pede:
    e implementos) nem duas antenas. Como num receptor de antena única, o rumo
    sai do trajeto: os primeiros align_distance metros com RTK fixo, em UTM,
    são casados com a mesma trajetória na odometria (frame odom, que nasce na
-   pose inicial, como o map). O ajuste rígido 2D (Kabsch) dá a rotação e a
-   translação UTM -> map. Até lá o EKF global anda só com a odometria.
+   pose inicial, como o map). O ajuste rígido 2D (Kabsch) dá a rotação
+   UTM -> map, com a translação presa aos fixos da partida (onde o map
+   nasce). Até lá o EKF global anda só com a odometria.
 2. Braço de alavanca com a inclinação. A antena fica 0,88 m acima do
    base_link: numa encosta de 5% ela sai ~4 cm de cima dele, mais que o erro
    do RTK. A posição do base_link desconta R(roll, pitch, yaw) * braço, com
@@ -47,6 +48,10 @@ UNUSED_VARIANCE = 1e6
 # O TF do odom no carimbo do fixo chega um pouco depois do fixo (o EKF local
 # roda a 30 Hz): os fixos do alinhamento esperam até isto (s de simulação).
 TF_WAIT = 1.0
+# Fixos a menos disto (m, no odom) do primeiro fixam a origem do alinhamento:
+# o map nasce ali. Um erro de escala da odometria (raio das rodas) só entra
+# na rotação, pouco, e não desloca a origem.
+ANCHOR_RADIUS = 0.05
 
 
 def yaw_of(q):
@@ -194,8 +199,18 @@ class GnssLocalizer(Node):
                                                    yaw - theta, lever))
                 # Antena -> base_link, ainda em UTM (yaw em UTM = yaw - theta).
                 source.append((gp[0] - dx, gp[1] - dy))
+            # Âncora: os fixos com o robô ainda na partida (a menos de
+            # ANCHOR_RADIUS do primeiro ponto do odom), em média.
+            anchored = [i for i, p in enumerate(self.pairs)
+                        if math.hypot(p[1][0] - first[0], p[1][1] - first[1])
+                        < ANCHOR_RADIUS]
+            anchor = (
+                tuple(sum(source[i][k] for i in anchored) / len(anchored)
+                      for k in (0, 1)),
+                tuple(sum(self.pairs[i][1][k] for i in anchored)
+                      / len(anchored) for k in (0, 1)))
             theta, tx, ty, rms = geodesy.fit_rigid_2d(
-                source, [p[1] for p in self.pairs])
+                source, [p[1] for p in self.pairs], anchor)
         if rms > self.align_max_rms:
             self.get_logger().warn(
                 f'Alinhamento GNSS recusado: resíduo de {rms:.2f} m em '

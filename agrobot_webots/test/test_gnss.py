@@ -135,3 +135,17 @@ def test_same_seed_repeats():
     a = run(gm.RtkReceiver(9, [canopy(1.0, 0.0)]), (0.0, 0.0, 1.1), 20.0)
     b = run(gm.RtkReceiver(9, [canopy(1.0, 0.0)]), (0.0, 0.0, 1.1), 20.0)
     assert a[0] == b[0] and np.array_equal(a[1], b[1])
+
+
+def test_fit_rigid_2d_anchor_ignores_odometry_scale():
+    # Odometria 2% longa (raio das rodas): com a âncora na partida, a origem
+    # fica exata e o ângulo também (a escala não gira nada).
+    theta = math.radians(12.0)
+    c, s = math.cos(theta), math.sin(theta)
+    gnss = [(float(x), 0.0) for x in np.linspace(0, 10, 50)]
+    odom = [(1.02 * (c * x - s * y), 1.02 * (s * x + c * y)) for x, y in gnss]
+    got = geodesy.fit_rigid_2d(gnss, odom, anchor=(gnss[0], odom[0]))
+    assert abs(got[0] - theta) < 1e-9
+    assert abs(got[1]) < 1e-9 and abs(got[2]) < 1e-9
+    free = geodesy.fit_rigid_2d(gnss, odom)
+    assert math.hypot(free[1], free[2]) > 0.05
