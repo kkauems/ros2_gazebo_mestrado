@@ -1,7 +1,7 @@
 """
 GNSS RTK -> posição do robô no frame map, para o EKF global (gps:=true).
 
-Faz o papel do navsat_transform_node do robot_localization, com duas
+Faz o papel do navsat_transform_node do robot_localization, com estas
 diferenças que o Agrobot pede:
 
 1. Rumo inicial pelo próprio GNSS. O navsat_transform precisa do rumo do robô
@@ -13,10 +13,29 @@ diferenças que o Agrobot pede:
    pose inicial, como o map). O ajuste rígido 2D (Kabsch) dá a rotação
    UTM -> map, com a translação presa aos fixos da partida (onde o map
    nasce). Até lá o EKF global anda só com a odometria.
-2. Braço de alavanca com a inclinação. A antena fica 0,88 m acima do
+2. Yaw do odom. Sem bússola, o EKF global só integraria o giroscópio, e o
+   viés dele deriva o yaw do map (12 graus em 10 min no olival, o bastante
+   para o Nav2 não chegar ao waypoint). O rumo pelo trajeto também não
+   serve: na encosta o robô escorrega de lado (1 a 2 graus entre o rumo e
+   o yaw no olival). Então o yaw do EKF local (/odom: giroscópio corrigido
+   pelas fileiras, row_heading) é repassado em /gps/yaw, no frame map e com
+   o mesmo carimbo: o map nasce no odom, a rotação entre os dois é zero e o
+   GNSS corrige só a posição. Repassar cada mensagem, e não ler o TF na hora
+   do fixo, importa: um yaw atrasado de 30 ms, girando no lugar a 1 rad/s,
+   gira o map ~2 graus, e o waypoint a 11 m da partida pula ~0,4 m no odom
+   (o robô não fechava o waypoint).
+3. map -> odom só de translação (publish_tf, quando o GNSS é o dono do map).
+   Com o yaw do map igual ao do odom, a rotação entre os dois é zero; o
+   map -> odom do robot_localization ainda balançava ~0,5 grau a cada giro
+   no lugar (o yaw do EKF e o TF do odom em instantes um pouco diferentes),
+   e com o odom a 20+ m da origem isso move ~0,2 m o waypoint que o Nav2
+   transforma com um TF de 1 s atrás: o robô passava do waypoint e ficava
+   girando. Aqui o map -> odom é a diferença das posições do /odometry/gps
+   e do /odom no mesmo carimbo (interpolado), sem rotação.
+4. Braço de alavanca com a inclinação. A antena fica 0,88 m acima do
    base_link: numa encosta de 5% ela sai ~4 cm de cima dele, mais que o erro
    do RTK. A posição do base_link desconta R(roll, pitch, yaw) * braço, com
-   roll e pitch da IMU e o yaw do EKF global.
+   roll e pitch da IMU e o yaw do odom.
 
 UTM como o navsat_transform e como o Webots (geodesy.py): no mundo simulado o
 UTM é exatamente o plano do Webots, sem fator de escala para corrigir.
@@ -24,16 +43,22 @@ UTM é exatamente o plano do Webots, sem fator de escala para corrigir.
 Tópicos:
     /gps/fix        (sensor_msgs/NavSatFix)  entrada, do agrobot_driver
     /imu/data       (sensor_msgs/Imu)        entrada: roll e pitch
-    /odometry/gps   (nav_msgs/Odometry)      entrada: yaw do EKF global
+    /odom           (nav_msgs/Odometry)      entrada: yaw do EKF local
+    /odometry/gps   (nav_msgs/Odometry)      entrada: EKF global (só com
+                                              publish_tf, para o map -> odom)
     /gps/odometry   (nav_msgs/Odometry)      saída: x, y do base_link em map
                                               com a covariância do receptor
-TF: odom -> gnss_link (alinhamento) e base_link -> gnss_link (braço).
+    /gps/yaw        (nav_msgs/Odometry)      saída: o yaw do /odom no map
+TF: odom -> base_link (alinhamento) e base_link -> gnss_link (braço);
+publica map -> odom com publish_tf.
 """
 
+from collections import deque
 import json
 import math
 
 from agrobot_webots import geodesy
+from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.node import Node
@@ -41,7 +66,8 @@ from rclpy.qos import (DurabilityPolicy, qos_profile_sensor_data, QoSProfile)
 from rclpy.time import Time
 from sensor_msgs.msg import Imu, NavSatFix, NavSatStatus
 from std_msgs.msg import String
-from tf2_ros import Buffer, TransformException, TransformListener
+from tf2_ros import (Buffer, TransformBroadcaster, TransformException,
+                     TransformListener)
 
 # Variância das componentes que o EKF não usa (z, orientação).
 UNUSED_VARIANCE = 1e6
@@ -52,6 +78,10 @@ TF_WAIT = 1.0
 # o map nasce ali. Um erro de escala da odometria (raio das rodas) só entra
 # na rotação, pouco, e não desloca a origem.
 ANCHOR_RADIUS = 0.05
+# Sigma do yaw repassado em /gps/yaw (rad): apertado, para o yaw do map ser
+# o do odom (ver config/ekf_gps.yaml). As fileiras seguram o do odom a ~0,5
+# grau da verdade no olival.
+YAW_STD = math.radians(0.2)
 
 
 def yaw_of(q):
@@ -79,6 +109,8 @@ class GnssLocalizer(Node):
         self.declare_parameter('align_distance', 8.0)
         self.declare_parameter('align_max_std', 0.05)
         self.declare_parameter('align_max_rms', 0.10)
+        # Publicar map -> odom (o launch liga quando o GNSS é o dono do map).
+        self.declare_parameter('publish_tf', False)
         self.map_frame = self.get_parameter('map_frame').value
         self.odom_frame = self.get_parameter('odom_frame').value
         self.base_frame = self.get_parameter('base_frame').value
@@ -87,12 +119,14 @@ class GnssLocalizer(Node):
             self.get_parameter('align_distance').value)
         self.align_max_std = float(self.get_parameter('align_max_std').value)
         self.align_max_rms = float(self.get_parameter('align_max_rms').value)
+        self.publish_tf = bool(self.get_parameter('publish_tf').value)
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.lever = None       # base_link -> antena (x, y, z)
         self.roll_pitch = (0.0, 0.0)
-        self.ekf_yaw = None
+        self.odom_yaw = None
+        self.odom_history = deque(maxlen=90)    # (ns, x, y) do /odom, ~3 s
         self.zone = None
         self.datum = None       # UTM do primeiro fixo (números pequenos)
         self.pairs = []         # (UTM antena, odom base, yaw odom, roll, pitch)
@@ -102,9 +136,13 @@ class GnssLocalizer(Node):
         self.create_subscription(NavSatFix, '/gps/fix', self.fix_callback, 10)
         self.create_subscription(Imu, '/imu/data', self.imu_callback,
                                  qos_profile_sensor_data)
-        self.create_subscription(Odometry, '/odometry/gps',
-                                 self.ekf_callback, 10)
+        self.create_subscription(Odometry, '/odom', self.odom_callback, 10)
         self.publisher = self.create_publisher(Odometry, '/gps/odometry', 10)
+        self.yaw_publisher = self.create_publisher(Odometry, '/gps/yaw', 10)
+        if self.publish_tf:
+            self.tf_broadcaster = TransformBroadcaster(self)
+            self.create_subscription(Odometry, '/odometry/gps',
+                                     self.global_callback, 10)
         # Resultado do alinhamento (latched), para o log e para quem grava.
         self.alignment_publisher = self.create_publisher(
             String, '/gps/alignment',
@@ -119,8 +157,53 @@ class GnssLocalizer(Node):
     def imu_callback(self, message):
         self.roll_pitch = roll_pitch_of(message.orientation)
 
-    def ekf_callback(self, message):
-        self.ekf_yaw = yaw_of(message.pose.pose.orientation)
+    def odom_callback(self, message):
+        """Repassa o yaw do EKF local no frame map (ver o cabeçalho)."""
+        q = message.pose.pose.orientation
+        self.odom_yaw = yaw_of(q)
+        p = message.pose.pose.position
+        self.odom_history.append(
+            (Time.from_msg(message.header.stamp).nanoseconds, p.x, p.y))
+        out = Odometry()
+        out.header.stamp = message.header.stamp
+        out.header.frame_id = self.map_frame
+        out.child_frame_id = self.base_frame
+        out.pose.pose.orientation.z = math.sin(self.odom_yaw / 2.0)
+        out.pose.pose.orientation.w = math.cos(self.odom_yaw / 2.0)
+        cov = [0.0] * 36
+        for i in (0, 7, 14, 21, 28):
+            cov[i] = UNUSED_VARIANCE
+        cov[35] = YAW_STD * YAW_STD
+        out.pose.covariance = cov
+        self.yaw_publisher.publish(out)
+
+    def odom_at(self, ns):
+        """Posição do /odom no instante ns, interpolada (ou None)."""
+        history = self.odom_history
+        for k in range(len(history) - 1, 0, -1):
+            t0, x0, y0 = history[k - 1]
+            t1, x1, y1 = history[k]
+            if t0 <= ns <= t1:
+                f = 0.0 if t1 == t0 else (ns - t0) / (t1 - t0)
+                return x0 + f * (x1 - x0), y0 + f * (y1 - y0)
+        if history and abs(history[-1][0] - ns) < 5e7:  # 50 ms
+            return history[-1][1], history[-1][2]
+        return None
+
+    def global_callback(self, message):
+        """map -> odom só de translação (ver o cabeçalho)."""
+        odom = self.odom_at(Time.from_msg(message.header.stamp).nanoseconds)
+        if odom is None:
+            return
+        p = message.pose.pose.position
+        t = TransformStamped()
+        t.header.stamp = message.header.stamp
+        t.header.frame_id = self.map_frame
+        t.child_frame_id = self.odom_frame
+        t.transform.translation.x = p.x - odom[0]
+        t.transform.translation.y = p.y - odom[1]
+        t.transform.rotation.w = 1.0
+        self.tf_broadcaster.sendTransform(t)
 
     def lookup(self, parent, child, stamp=None):
         try:
@@ -235,18 +318,9 @@ class GnssLocalizer(Node):
 
     # Saída ----------------------------------------------------------------
 
-    def current_yaw(self):
-        """Yaw do robô no map: o do EKF global, ou o do TF."""
-        if self.ekf_yaw is not None:
-            return self.ekf_yaw
-        for parent in (self.map_frame, self.odom_frame):
-            t = self.lookup(parent, self.base_frame)
-            if t is not None:
-                return yaw_of(t.rotation)
-        return None
-
     def publish(self, message, g, lever):
-        yaw = self.current_yaw()
+        # Yaw do odom = yaw no map (o map nasce no odom; ver o cabeçalho).
+        yaw = self.odom_yaw
         if yaw is None:
             return
         theta, tx, ty = self.alignment

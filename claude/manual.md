@@ -295,7 +295,7 @@ Nav2 (costmaps com o /scan): planeja em map, controla em odom ─► /cmd_vel_ra
 /cmd_vel_raw ─► collision_monitor_limit ─► collision_monitor ─► /cmd_vel ─► driver
                 (lentidão, aproximação)     (parada)      (os dois com o /scan)
 com gps:=true: /gps/fix ─► gnss_localizer ─► /gps/odometry ─► EKF global ─► /odometry/gps
-               (+ rodas, giro do IMU)        (map → odom só com vslam:=false)
+               (+ rodas, yaw do /odom)       (gnss_localizer: map → odom só com vslam:=false)
 ```
 
 ### EKF (`config/ekf.yaml`, `ekf:=true`)
@@ -521,7 +521,7 @@ céu, que é justamente onde o VSLAM continua valendo. Peças:
   o Webots usa (`geodesy.py`), sem distorcer a escala.
   | Estado | Quando | Erro por eixo (1σ) | σ declarado |
   |---|---|---|---|
-  | `fixo` | ≥ 7 satélites travados (≥ 10 por 3 a ~8 s para refixar) | 7 mm Gauss-Markov (60 s) + 5 mm branco | 1,5 cm |
+  | `fixo` | ≥ 14 satélites travados (para refixar, ≥ 18 por 3 s + ~5 s sorteados) | 7 mm Gauss-Markov (60 s) + 5 mm branco | 1,5 cm |
   | `flutuante` | perdeu o fixo, ≥ 6 visíveis | 0,35 m Gauss-Markov (30 s) + 5 cm | 0,5 m |
   | `autonomo` | 4 ou 5 visíveis | 1,0 m Gauss-Markov (60 s) + 0,3 m | 1,5 m |
   | `sem_sinal` | < 4 visíveis | sem posição (`STATUS_NO_FIX`) | |
@@ -530,12 +530,22 @@ céu, que é justamente onde o VSLAM continua valendo. Peças:
   erro); a semente sai da do ruído (`noise_seed` repete a rodada).
 - **Obstrução pelas copas (`gps_degradation:=true`):** 28 satélites virtuais fixos no céu
   (acima de 10° de elevação, sorteados pela semente, como um receptor de 4 constelações vê). Um
-  satélite está visível se a linha da antena até ele cruza menos de 0,4 m de copa; as copas das
+  satélite está visível se a linha da antena até ele cruza menos de 0,3 m de copa; as copas das
   oliveiras do mundo são elipsoides (raio da copa na horizontal, do alto do tronco ao topo na
   vertical), lidas do `.wbt` pelo Supervisor. Um satélite que reaparece só volta a contar no RTK
-  depois de 2 s visível (a fase da portadora precisa ser readquirida). A plantação não tem
-  copas (o milho de 0,9 a 1,6 m fica abaixo da antena na maior parte do céu e atenua pouco):
-  lá o RTK fica sempre fixo.
+  depois de 2 s visível (a fase da portadora precisa ser readquirida). O mínimo teórico do RTK
+  são 5 satélites, mas um receptor de baixo custo só fixa com muitos sinais bons; perto da
+  folhagem os que sobram chegam atenuados e com multicaminho. Os limiares (14 para manter, 18
+  para refixar, metade e dois terços do céu) são esse indicador: escolhas, não medidas num
+  receptor. A plantação não tem copas (o milho de 0,9 a 1,6 m fica abaixo da antena na maior
+  parte do céu e atenua pouco): lá o RTK fica sempre fixo.
+- **Onde o RTK funciona no olival (`scripts/mapa_gnss.py`):** conta os satélites visíveis numa
+  grade de 0,5 m sobre o mundo (3 constelações sorteadas) e gera a figura
+  (`-o mapa.png`). No meio das entrelinhas a antena vê ~25 dos 28 e o fixo se mantém em 100% dos
+  pontos; na borda da copa (até 1 m além do raio), ~22 e 99%; embaixo da copa, ~13 e só 44% (17%
+  conseguem refixar). As rotas dos casos 4 e 5 passam a mais de 1,8 m dos troncos (o Nav2 não
+  chega mais perto), então nelas o RTK fica fixo o tempo todo: a degradação aparece quando o
+  robô entra sob a copa (manobras junto das árvores, fotos de perto, pomares mais fechados).
 - **Alinhamento (`gnss_localizer.py`):** faz o papel do `navsat_transform_node`, mas sem
   bússola: o robô não tem magnetômetro nem duas antenas, então o rumo sai do trajeto, como num
   receptor de antena única. Os primeiros 8 m com RTK fixo, em UTM, são casados com a mesma
@@ -543,15 +553,32 @@ céu, que é justamente onde o VSLAM continua valendo. Peças:
   (Kabsch); o log mostra o resíduo (~1 cm) e o rumo do eixo x do `map` em relação ao leste. Até
   lá o EKF global anda só com a odometria. A posição do `base_link` desconta o braço de
   alavanca inclinado (antena 0,88 m acima: numa encosta de 5% ela sai ~4 cm de cima dele), com
-  roll/pitch da IMU e o yaw do EKF global. Sai em `/gps/odometry` (frame `map`).
+  roll/pitch da IMU. Sai em `/gps/odometry` (frame `map`).
+- **Yaw do `map` = yaw do `odom`:** sem bússola, um EKF só com o giroscópio deriva o yaw com o
+  viés (12° em 10 min no olival: o Nav2 rodava em volta do waypoint sem chegar). O rumo pelo
+  trajeto (antena única) também não serve: na encosta o robô escorrega de lado e o rumo do
+  trajeto fica 1 a 2° longe do yaw. O melhor rumo disponível é o do EKF local (giroscópio
+  corrigido pelas fileiras, ~0,5° da verdade); como o `map` nasce no `odom`, ele vale direto no
+  `map`, e o GNSS corrige só a posição. O `gnss_localizer` repassa cada mensagem do `/odom` em
+  `/gps/yaw` (frame `map`, mesmo carimbo): um yaw lido do TF na hora do fixo chegava ~30 ms
+  atrasado, e girando no lugar isso girava o `map` ~2°, o que a 11 m da partida move o waypoint
+  ~0,4 m. Consequência: o erro do rumo inicial do alinhamento
+  (0,3 a 0,4° no olival, de o trajeto do odom escorregar nos primeiros 8 m) gira o `map` do
+  GNSS e vira ~0,5 cm de erro por metro de distância à partida. Duas antenas (rumo de ~0,1°)
+  ou waypoints em latitude/longitude tirariam esse termo.
 - **EKF global (`config/ekf_gps.yaml`, `ekf_gps_node`):** rodas (o mesmo tópico do EKF local,
-  depois da patinagem e da encosta) + só a velocidade de giro do IMU + x, y do GNSS, em
-  `/odometry/gps`. O yaw absoluto do IMU fica de fora (deriva e não volta); com o GNSS o yaw
-  fica observável pelo movimento (fusão GNSS/INS fracamente acoplada).
+  depois da patinagem e da encosta) + x, y do GNSS + o yaw do `odom` (`/gps/yaw`, σ 0,2°), em
+  `/odometry/gps`. Sem o giroscópio aqui: com ele e σ 1°, o `map → odom` balançava ~2° a cada
+  giro no lugar (rodas e giroscópio discordam no giro) e o robô não fechava os waypoints. Assim o
+  yaw do `map` é o do `odom` e o `map → odom` só translada.
 - **Quem publica `map → odom`:** um só dono (seção acima). Com `vslam:=true` (padrão) é o
   RTAB-Map, e o EKF global roda sem TF, só para comparar: os CSVs das missões ganham as colunas
-  do GNSS (seção 7). Com `vslam:=false` (e `slam:=false`) o dono é o EKF global, e o Nav2
-  planeja no `map` do GNSS. Juntar os dois (RTAB-Map e GNSS no mesmo filtro) fica como trabalho
+  do GNSS (seção 7). Com `vslam:=false` (e `slam:=false`) o dono é o `gnss_localizer`: o
+  `map → odom` é só a translação entre a posição do EKF global e a do `/odom` no mesmo instante
+  (o yaw dos dois é o mesmo). O `map → odom` do próprio robot_localization balançava ~0,5° a
+  cada giro no lugar; com o `odom` a 20+ m da origem, o waypoint que o Nav2 transforma com um TF
+  de até 1 s atrás saltava ~0,2 m, e o robô passava do ponto e ficava girando. O Nav2 planeja no
+  `map` do GNSS. Juntar os dois (RTAB-Map e GNSS no mesmo filtro) fica como trabalho
   futuro.
 - **Na dissertação:** o RTK entra como camada complementar ou como referência de comparação,
   não como substituto: a localização oficial continua o VSLAM.

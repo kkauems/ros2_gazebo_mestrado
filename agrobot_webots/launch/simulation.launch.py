@@ -288,7 +288,8 @@ def gps_on(context):
 
 def gps_owns_map(context):
     """
-    O EKF global do GNSS publica map -> odom só quando nenhum SLAM publica:
+    O GNSS (gnss_localizer, com a posição do EKF global) publica map -> odom
+    só quando nenhum SLAM publica:
     com vslam:=true (o padrão) o dono é o RTAB-Map e o GNSS fica para
     comparação; com slam:=true, o slam_toolbox.
     """
@@ -521,15 +522,17 @@ def generate_launch_description():
 
     # Receptor GNSS RTK (gps:=true): o gnss_localizer alinha o GNSS com o map
     # (rumo pelo trajeto) e o EKF global (config/ekf_gps.yaml) funde rodas,
-    # giro do IMU e GNSS em /odometry/gps. Com o VSLAM ligado ele não publica
-    # TF (o RTAB-Map é o dono de map -> odom) e fica para comparação; sem
-    # VSLAM nem SLAM, ele é o dono.
+    # GNSS e o yaw do odom em /odometry/gps. Com o VSLAM ligado ninguém do
+    # GNSS publica TF (o RTAB-Map é o dono de map -> odom) e ele fica para
+    # comparação; sem VSLAM nem SLAM, o gnss_localizer publica map -> odom
+    # (só translação) com a posição do EKF global.
     def start_gps(context):
         if not gps_on(context):
             return []
         owner = gps_owns_map(context)
         actions = [LogInfo(msg=(
-            'GNSS RTK: o EKF global publica map -> odom (sem VSLAM).' if owner
+            'GNSS RTK: o gnss_localizer publica map -> odom, da posição do '
+            'EKF global (sem VSLAM).' if owner
             else 'GNSS RTK para comparação: map -> odom continua do '
             + ('RTAB-Map' if flag(context, 'vslam') else 'slam_toolbox')
             + '; a estimativa com GNSS sai em /odometry/gps.'))]
@@ -539,7 +542,7 @@ def generate_launch_description():
                 executable='gnss_localizer',
                 name='gnss_localizer',
                 output='screen',
-                parameters=[{'use_sim_time': True}],
+                parameters=[{'use_sim_time': True, 'publish_tf': owner}],
             ),
             Node(
                 package='robot_localization',
@@ -549,8 +552,7 @@ def generate_launch_description():
                 parameters=[
                     os.path.join(webots_share, 'config', 'ekf_gps.yaml'),
                     {'use_sim_time': True,
-                     'odom0': ekf_wheels(context),
-                     'publish_tf': owner},
+                     'odom0': ekf_wheels(context)},
                 ],
                 remappings=[
                     ('odometry/filtered', '/odometry/gps'),
