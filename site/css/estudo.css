@@ -199,3 +199,71 @@ svg .rxf { fill: var(--banca); }
   details.banca { break-inside: avoid; }
   details.banca > *:not(summary) { display: block; }
 }
+
+/* abas Algoritmos | Código comentado (estudo.html e codigo.html) */
+.abas { display: flex; gap: 4px; }
+.abas a {
+  color: var(--suave); text-decoration: none; font-size: 14px;
+  padding: 4px 11px; border-radius: 8px; border: 1px solid transparent;
+}
+.abas a:hover { color: var(--texto); background: var(--painel2); }
+.abas a.ativa { color: var(--texto); background: var(--painel2); border-color: var(--borda); box-shadow: inset 0 -2px 0 var(--acento); }
+
+/* trechos de código (codigo.html, gerado por gerar_codigo.py) */
+:root { --t-com: #8b95a7; --t-str: #e5b567; --t-num: #f2a272; --t-kw: #c792ea; --t-fn: #82aaff; --t-chave: #7fc8a9; --t-marca: rgba(255, 182, 39, .18); }
+:root[data-tema="claro"] { --t-com: #6a7280; --t-str: #8a5a00; --t-num: #b3501d; --t-kw: #7a3fb8; --t-fn: #1f5fbf; --t-chave: #1d7a55; --t-marca: rgba(168, 106, 0, .16); }
+figure.trecho { margin: 14px 0 8px; border: 1px solid var(--borda); border-radius: 8px; overflow: hidden; }
+figure.trecho figcaption {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px;
+  margin: 0; padding: 6px 12px; background: var(--painel); border-bottom: 1px solid var(--borda);
+}
+figure.trecho figcaption code { background: none; padding: 0; color: var(--texto); }
+figure.trecho figcaption a { margin-left: auto; font-size: 13px; }
+pre.cod { margin: 0; border-radius: 0; padding: 8px 0; font-size: 12.5px; line-height: 1.55; max-height: 34em; overflow: auto; }
+pre.cod .l { display: block; padding: 0 14px 0 0; white-space: pre; scroll-margin-top: 120px; }
+pre.cod .l::before {
+  content: attr(data-n); display: inline-block; width: 3.4em; margin-right: 12px; padding-right: 8px;
+  text-align: right; color: var(--suave); opacity: .7; border-right: 1px solid var(--borda); user-select: none;
+}
+pre.cod .l:target, pre.cod .l.marcada { background: var(--t-marca); }
+pre.cod .l:target::before, pre.cod .l.marcada::before { color: var(--acento); opacity: 1; }
+.t-com { color: var(--t-com); font-style: italic; }
+.t-str { color: var(--t-str); }
+.t-num { color: var(--t-num); }
+.t-kw { color: var(--t-kw); }
+.t-kw2 { color: var(--t-kw); font-style: italic; }
+.t-fn { color: var(--t-fn); }
+.t-dec { color: var(--t-fn); }
+.t-chave { color: var(--t-chave); }
+ul.notas { margin: 8px 0 10px; padding-left: 20px; }
+ul.notas li { margin: 5px 0; }
+a.lref, .lref-ex {
+  font: 600 12px ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color: var(--acento); background: var(--codigo); border-radius: 4px;
+  padding: 1px 5px; margin-right: 4px; text-decoration: none; white-space: nowrap;
+}
+a.lref:hover { outline: 1px solid var(--acento); }
+a.eref { color: var(--porque); }
+p.liga, p.ver-codigo {
+  font-size: 14px; background: var(--painel); border-radius: 8px; padding: 6px 12px; margin: 10px 0 4px;
+}
+p.liga > span, p.ver-codigo > span {
+  font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; margin-right: 6px;
+}
+p.liga > span { color: var(--porque); }
+p.ver-codigo { border-left: 3px solid var(--acento); border-radius: 0 8px 8px 0; margin-top: 2px; }
+p.ver-codigo > span { color: var(--acento); }
+p.ver-codigo a { color: var(--texto); }
+
+@media (max-width: 900px) {
+  .abas a { padding: 4px 7px; font-size: 13px; }
+  .topo { gap: 6px; padding: 8px 10px; }
+  .topo a.btn, .topo button { padding: 4px 8px; font-size: 13px; white-space: nowrap; }
+  .abas .longo { display: none; }
+  .topo strong { display: none; }
+  pre.cod { font-size: 11.5px; }
+}
+@media print {
+  pre.cod { max-height: none; overflow: visible; }
+  pre.cod .l { white-space: pre-wrap; }
+}
