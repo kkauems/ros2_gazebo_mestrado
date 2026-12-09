@@ -105,10 +105,14 @@ class GnssLocalizer(Node):
         self.declare_parameter('base_frame', 'base_link')
         self.declare_parameter('antenna_frame', 'gnss_link')
         # Alinhamento: distância percorrida com RTK fixo (m), sigma máximo
-        # declarado de um fixo usado (m) e resíduo máximo aceito (m).
+        # declarado de um fixo usado (m) e resíduo máximo aceito (m). O
+        # resíduo inclui o erro de escala das rodas (a âncora não o absorve):
+        # na plantação, sem calibração, deu 0,10 m em 8 m, e com 0,10 de
+        # máximo o alinhamento só saiu no fim da missão. 0,25 m ainda pega o
+        # que importa (fixo errado, par trocado).
         self.declare_parameter('align_distance', 8.0)
         self.declare_parameter('align_max_std', 0.05)
-        self.declare_parameter('align_max_rms', 0.10)
+        self.declare_parameter('align_max_rms', 0.25)
         # Publicar map -> odom (o launch liga quando o GNSS é o dono do map).
         self.declare_parameter('publish_tf', False)
         self.map_frame = self.get_parameter('map_frame').value

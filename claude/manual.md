@@ -108,7 +108,7 @@ ros2 launch agrobot_webots simulation.launch.py world:=plantation_field.wbt ekf:
 ros2 launch agrobot_webots simulation.launch.py world:=olive_grove.wbt waypoints:=caso4_olival_ida_volta \
     gps:=true
 
-# Navegar só com o GNSS RTK como localização global (sem VSLAM)
+# Navegar só com o GNSS RTK como localização global (sem VSLAM; experimental, ver GNSS RTK na seção 5)
 ros2 launch agrobot_webots simulation.launch.py world:=olive_grove.wbt waypoints:=caso4_olival_ida_volta \
     gps:=true vslam:=false
 
@@ -550,7 +550,9 @@ céu, que é justamente onde o VSLAM continua valendo. Peças:
   bússola: o robô não tem magnetômetro nem duas antenas, então o rumo sai do trajeto, como num
   receptor de antena única. Os primeiros 8 m com RTK fixo, em UTM, são casados com a mesma
   trajetória no `odom` (que nasce na pose inicial, como o `map`) por um ajuste rígido 2D
-  (Kabsch); o log mostra o resíduo (~1 cm) e o rumo do eixo x do `map` em relação ao leste. Até
+  (Kabsch); o log mostra o resíduo (1 a 2 cm no olival calibrado, ~10 cm na plantação, onde o
+  erro de escala das rodas entra; acima de 0,25 m recusa e recomeça) e o rumo do eixo x do `map`
+  em relação ao leste. Até
   lá o EKF global anda só com a odometria. A posição do `base_link` desconta o braço de
   alavanca inclinado (antena 0,88 m acima: numa encosta de 5% ela sai ~4 cm de cima dele), com
   roll/pitch da IMU. Sai em `/gps/odometry` (frame `map`).
@@ -563,8 +565,8 @@ céu, que é justamente onde o VSLAM continua valendo. Peças:
   `/gps/yaw` (frame `map`, mesmo carimbo): um yaw lido do TF na hora do fixo chegava ~30 ms
   atrasado, e girando no lugar isso girava o `map` ~2°, o que a 11 m da partida move o waypoint
   ~0,4 m. Consequência: o erro do rumo inicial do alinhamento
-  (0,3 a 0,4° no olival, de o trajeto do odom escorregar nos primeiros 8 m) gira o `map` do
-  GNSS e vira ~0,5 cm de erro por metro de distância à partida. Duas antenas (rumo de ~0,1°)
+  (0,1 a 0,4° no olival, 1° na plantação, do trajeto do odom nos primeiros 8 m) gira o `map` do
+  GNSS e vira 0,2 a 1,7 cm de erro por metro de distância à partida. Duas antenas (rumo de ~0,1°)
   ou waypoints em latitude/longitude tirariam esse termo.
 - **EKF global (`config/ekf_gps.yaml`, `ekf_gps_node`):** rodas (o mesmo tópico do EKF local,
   depois da patinagem e da encosta) + x, y do GNSS + o yaw do `odom` (`/gps/yaw`, σ 0,2°), em
@@ -583,7 +585,31 @@ céu, que é justamente onde o VSLAM continua valendo. Peças:
 - **Na dissertação:** o RTK entra como camada complementar ou como referência de comparação,
   não como substituto: a localização oficial continua o VSLAM.
 
-GNSS_RESULTADOS
+**Resultados (semente 101, `resultados/gnss_rtk/` nos arquivos do projeto):**
+
+| Rodada | VSLAM: ATE / máx. | GNSS (EKF global): ATE / máx. | GNSS depois de tirar a rotação do `map` | % fixo |
+|---|---|---|---|---|
+| Olival, caso 4, `gps:=true` (VSLAM dono) | 0,52 / 0,92 m | 0,07 / 0,14 m | 1,7 cm (máx. 5,8 cm) | 100 |
+| Plantação, caso 2, `gps:=true` (VSLAM dono) | 0,14 / 0,27 m | 0,18 / 0,28 m | 1,9 cm (máx. 6,8 cm) | 100 |
+
+- O ATE do GNSS no `map` é quase todo a rotação do alinhamento: 0,1° no olival (rodas
+  calibradas, rumo pelas fileiras) e 1,0° na plantação (rodas sem calibração), que a 11 m vira
+  ~0,2 m e deixa o GNSS pior que o VSLAM ali. Tirando a melhor rotação (como o `evo --align`),
+  sobram ~2 cm nos dois mundos. Ou seja: a posição do RTK é de centímetros, mas o `map` que nasce
+  na pose de partida herda o rumo da odometria dos primeiros 8 m. Ver "Yaw do `map`" acima.
+- **Sob a copa** (percurso por baixo de uma oliveira, ao sul do tronco, onde o mapa prevê 7 a
+  14 satélites): o RTK caiu para flutuante com 13 satélites e ficou assim por 5,9 m de percurso,
+  com erro mediano de 46 cm (máx. 74 cm) na medida e 24 cm (máx. 42 cm) no EKF global (as rodas
+  seguram); refixou ao sair (24 satélites). Fixo: 1,8 cm de mediana, 3,5 cm no p95. Na borda da
+  copa (1 m do tronco, robô passando ao lado) o fixo não caiu (mínimo de 19 satélites).
+- **GNSS dono do `map`** (`vslam:=false`): funciona (waypoints 1 e 2 do caso 4 fechados direto),
+  mas no olival o robô às vezes passa do waypoint e, ao girar no lugar na encosta, escorrega
+  0,2 a 0,3 m de verdade (a localização acompanha, erro < 5 cm), sai da tolerância de 0,15 m e
+  entra num ciclo de giro e recuperação (aconteceu no waypoint 3). Com o VSLAM isso não
+  apareceu; a hipótese (não testada) é que o RTAB-Map corrige o `map → odom` em saltos e o
+  controlador não vê o escorregamento contínuo que o GNSS mostra.
+  Para usar esse modo em missão, uma tolerância maior (0,25 a 0,3 m) só com `gps:=true
+  vslam:=false` é o próximo passo; os parâmetros oficiais do Nav2 não mudaram.
 
 ### Nav2 (`config/nav2_params.yaml`, `launch/navigation.launch.py`)
 
