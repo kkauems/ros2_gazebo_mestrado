@@ -838,18 +838,22 @@ def generate_launch_description():
                   or gps_on(context))
         return 'map' if mapped else 'odom'
 
-    def xy_goal_tolerance(context):
-        # Quando o GNSS corrige o map (só GNSS, vslam:=false, ou a fusão,
-        # gps_fusion:=true): 0,3 m em vez de 0,15. Ao girar no lugar na
-        # encosta do olival o robô escorrega 0,1 a 0,3 m de verdade; o GNSS
-        # mostra o escorregamento (o VSLAM sozinho e as rodas quase não), o
-        # robô sai da tolerância no meio do giro para o rumo do waypoint e o
-        # Regulated Pure Pursuit alterna entre girar para o rumo e voltar ao
-        # ponto, sem fechar o waypoint.
+    def goal_tolerance(context):
+        # (xy em m, yaw em rad) da chegada a um waypoint. Quando o GNSS
+        # corrige o map (só GNSS, vslam:=false, ou a fusão, gps_fusion:=true):
+        # 0,3 m e qualquer rumo, em vez de 0,15 m e 0,3 rad. Ao girar no
+        # lugar na encosta do olival o robô escorrega 0,1 a 0,3 m de verdade;
+        # o GNSS mostra o escorregamento (o VSLAM sozinho e as rodas quase
+        # não), o robô sai da tolerância no meio do giro para o rumo do
+        # waypoint e o Regulated Pure Pursuit alterna entre girar para o rumo
+        # e voltar ao ponto, sem fechar o waypoint. Sem exigir o rumo, o
+        # waypoint fecha ao chegar e o giro fica para o começo do trecho
+        # seguinte, onde o escorregamento não atrapalha.
         gnss_owner = (gps_on(context) and not flag(context, 'vslam')
                       and not flag(context, 'slam'))
-        gnss_map = gnss_owner or gps_fusion_on(context)
-        return 0.3 if gnss_map else 0.15
+        if gnss_owner or gps_fusion_on(context):
+            return 0.3, 3.2
+        return 0.15, 0.3
 
     def start_navigation(context):
         # Com teleop (ou a interface web), o Nav2 manda para o cmd_vel_mux, e
@@ -862,7 +866,8 @@ def generate_launch_description():
             launch_arguments={
                 'global_frame': global_frame(context),
                 'cmd_vel_out': cmd_vel_out,
-                'xy_goal_tolerance': str(xy_goal_tolerance(context)),
+                'xy_goal_tolerance': str(goal_tolerance(context)[0]),
+                'yaw_goal_tolerance': str(goal_tolerance(context)[1]),
             }.items(),
             condition=IfCondition(LaunchConfiguration('nav')),
         )]
