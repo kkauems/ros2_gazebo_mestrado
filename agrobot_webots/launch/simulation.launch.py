@@ -838,6 +838,17 @@ def generate_launch_description():
                   or gps_on(context))
         return 'map' if mapped else 'odom'
 
+    def xy_goal_tolerance(context):
+        # Só com o GNSS como localização global (vslam:=false): 0,3 m em vez
+        # de 0,15. Ao girar no lugar na encosta do olival o robô escorrega
+        # 0,1 a 0,3 m de verdade; o GNSS mostra o escorregamento (o VSLAM
+        # e as rodas quase não), o robô sai da tolerância no meio do giro
+        # para o rumo do waypoint e o Regulated Pure Pursuit alterna entre
+        # girar para o rumo e voltar ao ponto, sem fechar o waypoint.
+        gnss_owner = (gps_on(context) and not flag(context, 'vslam')
+                      and not flag(context, 'slam'))
+        return 0.3 if gnss_owner else 0.15
+
     def start_navigation(context):
         # Com teleop (ou a interface web), o Nav2 manda para o cmd_vel_mux, e
         # não direto ao driver; sem, direto à camada de segurança.
@@ -849,6 +860,7 @@ def generate_launch_description():
             launch_arguments={
                 'global_frame': global_frame(context),
                 'cmd_vel_out': cmd_vel_out,
+                'xy_goal_tolerance': str(xy_goal_tolerance(context)),
             }.items(),
             condition=IfCondition(LaunchConfiguration('nav')),
         )]
