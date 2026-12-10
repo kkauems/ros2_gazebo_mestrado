@@ -50,6 +50,8 @@ GNSS_DEGRADATION_ON = re.escape('<gnssDegradation>true</gnssDegradation>')
 GNSS_DEGRADATION_OFF = '<gnssDegradation>false</gnssDegradation>'
 # Mundos com referência geográfica (WorldInfo.gpsReference) para o GNSS.
 GNSS_WORLDS = ('plantation_field', 'olive_grove')
+# Frame do mapa do RTAB-Map na fusão com o GNSS (gps_fusion:=true).
+VSLAM_FUSION_FRAME = 'map_vslam'
 
 # Camada de segurança (safety:=true): tudo o que comanda o robô (Nav2,
 # cmd_vel_mux) publica em /cmd_vel_raw, e só o collision_monitor publica no
@@ -270,19 +272,23 @@ def slip_check_on(context):
 
 def gps_on(context):
     """
-    Receptor GNSS RTK e EKF global (gps:=true). Precisa do EKF local (o
-    alinhamento usa o odom) e de um mundo com referência geográfica.
+    Receptor GNSS RTK e EKF global (gps:=true, o padrão: é um dos sensores
+    principais). Precisa do EKF local (o alinhamento usa o odom) e de um
+    mundo com referência geográfica: na arena (legado) ou com ekf:=false ele
+    fica desligado, com um aviso no start_gps.
     """
-    if not flag(context, 'gps'):
+    return (flag(context, 'gps') and flag(context, 'ekf')
+            and world_key(context) in GNSS_WORLDS)
+
+
+def gps_fusion_on(context):
+    """GNSS + VSLAM fundidos (gps_fusion:=true): precisa dos dois ligados."""
+    if not flag(context, 'gps_fusion'):
         return False
-    if not flag(context, 'ekf'):
+    if not (gps_on(context) and flag(context, 'vslam')):
         raise RuntimeError(
-            'gps:=true precisa de ekf:=true: o GNSS é alinhado com o odom do '
-            'EKF local e o EKF global usa as mesmas rodas.')
-    if world_key(context) not in GNSS_WORLDS:
-        raise RuntimeError(
-            'gps:=true só nos mundos com referência geográfica '
-            f'({", ".join(w + ".wbt" for w in GNSS_WORLDS)}).')
+            'gps_fusion:=true precisa do GNSS (gps:=true, ekf:=true, '
+            'plantation_field ou olive_grove) e do VSLAM (vslam:=true).')
     return True
 
 
@@ -528,21 +534,39 @@ def generate_launch_description():
     # (só translação) com a posição do EKF global.
     def start_gps(context):
         if not gps_on(context):
+            if flag(context, 'gps'):
+                return [LogInfo(msg=(
+                    'GNSS RTK desligado: precisa de ekf:=true e de um mundo '
+                    'com referência geográfica (plantation_field ou '
+                    'olive_grove).'))]
             return []
         owner = gps_owns_map(context)
-        actions = [LogInfo(msg=(
-            'GNSS RTK: o gnss_localizer publica map -> odom, da posição do '
-            'EKF global (sem VSLAM).' if owner
-            else 'GNSS RTK para comparação: map -> odom continua do '
-            + ('RTAB-Map' if flag(context, 'vslam') else 'slam_toolbox')
-            + '; a estimativa com GNSS sai em /odometry/gps.'))]
-        return actions + [
+        fusion = gps_fusion_on(context)
+        if owner:
+            mode = 'owner'
+            message = ('GNSS RTK: só GNSS. O gnss_localizer publica '
+                       'map -> odom, da posição do EKF global (sem VSLAM).')
+        elif fusion:
+            mode = 'fusion'
+            message = ('GNSS RTK + VSLAM: o RTAB-Map publica '
+                       f'{VSLAM_FUSION_FRAME} -> odom e o gnss_localizer '
+                       f'map -> {VSLAM_FUSION_FRAME}, a correção do VSLAM '
+                       'pelo GNSS.')
+        else:
+            mode = 'compare'
+            message = ('GNSS RTK para comparação: map -> odom continua do '
+                       + ('RTAB-Map' if flag(context, 'vslam')
+                          else 'slam_toolbox')
+                       + '; a estimativa com GNSS sai em /odometry/gps.')
+        return [
+            LogInfo(msg=message),
             Node(
                 package='agrobot_webots',
                 executable='gnss_localizer',
                 name='gnss_localizer',
                 output='screen',
-                parameters=[{'use_sim_time': True, 'publish_tf': owner}],
+                parameters=[{'use_sim_time': True, 'mode': mode,
+                             'vslam_frame': VSLAM_FUSION_FRAME}],
             ),
             Node(
                 package='robot_localization',
@@ -735,6 +759,10 @@ def generate_launch_description():
         rtabmap_remappings = [('scan_cloud', LIDAR_MERGED)]
         if stable:
             rtabmap_remappings.append(('map', 'map_rtabmap'))
+        if gps_fusion_on(context):
+            # Fusão com o GNSS: o RTAB-Map publica o mapa dele num frame
+            # próprio, e o gnss_localizer põe o map do GNSS acima dele.
+            rtabmap_parameters['map_frame_id'] = VSLAM_FUSION_FRAME
         if not mapping:
             # O robô nasce no mesmo lugar do mundo que no mapeamento, isto é,
             # no primeiro nó do mapa. Sem isso, a localização começaria onde
@@ -770,7 +798,11 @@ def generate_launch_description():
                 executable='stable_map',
                 name='stable_map',
                 output='screen',
-                parameters=[config, {'use_sim_time': True}],
+                # Na fusão, a grade fica no frame do mapa do RTAB-Map.
+                parameters=[config, {
+                    'use_sim_time': True,
+                    'frame_id': (VSLAM_FUSION_FRAME if gps_fusion_on(context)
+                                 else 'map')}],
             ))
         if mapping:
             def map_saved(event, context):
@@ -932,8 +964,9 @@ def generate_launch_description():
         if gps_on(context):
             # GNSS RTK; '-ceu' sem as copas obstruindo (gps_degradation:=
             # false).
-            modes.append('gps' if flag(context, 'gps_degradation')
-                         else 'gps-ceu')
+            gps_mode = 'gps-fusao' if gps_fusion_on(context) else 'gps'
+            modes.append(gps_mode if flag(context, 'gps_degradation')
+                         else gps_mode + '-ceu')
         label = '+'.join(modes) or 'odom'
         # Rodadas com sensores ideais (como as anteriores ao ruído) não se
         # misturam com as novas nos resumos.
@@ -983,6 +1016,8 @@ def generate_launch_description():
                 'check_occupied': 65 if flag(context, 'vslam') else 100,
                 # Grava o GNSS (estado RTK, posição e EKF global) nos CSVs.
                 'gps': gps_on(context),
+                'gps_fusion': gps_fusion_on(context),
+                'vslam_frame': VSLAM_FUSION_FRAME,
                 'use_sim_time': True,
             }],
         )]
@@ -1195,12 +1230,16 @@ def generate_launch_description():
         # LiDAR 3D do topo (/lidar3d/points), usado pelo RTAB-Map. false
         # alivia a CPU nas rodadas sem VSLAM.
         DeclareLaunchArgument('lidar3d', default_value='true'),
-        # Receptor GNSS RTK (/gps/fix) e EKF global com ele (/odometry/gps).
-        # Desligado por padrão: as rodadas oficiais são sem GNSS. Com o VSLAM
-        # (padrão) fica para comparação; com vslam:=false é dono do map.
+        # Receptor GNSS RTK (/gps/fix) e EKF global com ele (/odometry/gps):
+        # sensor principal, ligado por padrão (desliga sozinho na arena e
+        # com ekf:=false). Três modos de localização no map:
+        #   vslam:=true (padrão): RTAB-Map dono, GNSS gravado para comparar;
+        #   vslam:=true gps_fusion:=true: GNSS + VSLAM fundidos;
+        #   vslam:=false: só GNSS.
         # gps_degradation:=false tira as copas do caminho dos satélites (céu
         # aberto, sempre RTK fixo).
-        DeclareLaunchArgument('gps', default_value='false'),
+        DeclareLaunchArgument('gps', default_value='true'),
+        DeclareLaunchArgument('gps_fusion', default_value='false'),
         DeclareLaunchArgument('gps_degradation', default_value='true'),
         DeclareLaunchArgument('operator_port', default_value='8080'),
         DeclareLaunchArgument('rosbridge_port', default_value='9090'),

@@ -149,6 +149,7 @@
     lidar3d: 'LiDAR 3D (modelo RoboSense RS-Helios-16P) no topo do mastro, ~1,04 m do chão: 16 canais de -15° a +15°, 360° com 0,2°, até 150 m, ~10 Hz. Vê troncos, copas e o relevo a dezenas de metros. Serve só à localização: o ICP do RTAB-Map confere cada fechamento de laço com a nuvem dele. Acima de tudo no robô, nenhum raio bate nele mesmo.',
     rgbd: 'Câmera RGB-D como a Intel RealSense D455: 0,45 m à frente, ~0,61 m do chão, 15° para baixo, 424 × 240, 87°, profundidade de 0,5 a 6 m, ~10 Hz. É a entrada do VSLAM.',
     camdados: 'Câmera RGB de aquisição: no centro do robô, ~0,90 m do chão, olhando para a esquerda. 1280 × 960, 90°, uma foto a cada ~1 s. Cada foto cobre ~1,8 m de fileira por 1,35 m de altura. Não entra na localização.',
+    gnss: 'Antena GNSS RTK (como uma u-blox ZED-F9P com correção de uma base ou NTRIP) no ponto mais alto, 0,88 m acima do base_link (~1,12 m do chão), 5 Hz. Com RTK fixo erra ~1 cm; quando as copas das oliveiras tapam o céu (menos de 14 satélites travados) cai para flutuante, com erro de 0,3 a 1 m, e volta a fixar com 18 ou mais. Na plantação o milho não tapa: fica sempre fixo. Sem bússola nem segunda antena, o rumo do mapa sai do trajeto dos primeiros 8 m.',
     imu: 'IMU (InertialUnit, Gyro e Accelerometer do Webots) 0,35 m acima do base_link. Dá o yaw e a velocidade de giro do EKF. Com o ruído ligado (padrão), o giroscópio tem ruído, bias e erro de escala de uma IMU MEMS de baixo custo: o yaw deriva ~2° em 5 min parado, sem magnetômetro para corrigir.',
   };
 

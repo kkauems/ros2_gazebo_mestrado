@@ -22,6 +22,7 @@
   const MEIA_BITOLA = 0.48;
   const LIDAR = [0.65, 0, -0.09];    // LiDAR de segurança (Delta-2A), 15 cm do chão
   const LIDAR3D = [0, 0, 0.80];      // LiDAR 3D (Helios-16P), ~1,04 m do chão
+  const GNSS = [0, 0, 0.88];         // antena GNSS RTK, em cima do LiDAR 3D (~1,12 m do chão)
   const RGBD = [0.45, 0, 0.38];
   const RGBD_PITCH = 0.2618;
   const CAMDADOS = [0, 0, 0.66];
@@ -74,7 +75,7 @@
   // ---------------------------------------------------------------- robô
   function construirRobo() {
     const g = new T.Group();
-    const partes = { chassi: [], rodas: [], lidar: [], lidar3d: [], rgbd: [], camdados: [], imu: [] };
+    const partes = { chassi: [], rodas: [], lidar: [], lidar3d: [], rgbd: [], camdados: [], imu: [], gnss: [] };
     function add(parte, malha, pai) {
       malha.castShadow = true;
       malha.userData.parte = parte;
@@ -132,6 +133,17 @@
     janela.rotation.x = Math.PI / 2;
     janela.position.set(LIDAR3D[0], LIDAR3D[1], LIDAR3D[2] - 0.005);
     add('lidar3d', janela);
+
+    // Antena GNSS RTK (disco de 9 cm, como uma antena de patch multibanda)
+    // no ponto mais alto, para nada do robô tapar o céu.
+    const antena = new T.Mesh(new T.CylinderGeometry(0.045, 0.045, 0.022, 32), mat(0xe8e6df, { roughness: 0.6 }));
+    antena.rotation.x = Math.PI / 2;
+    antena.position.set(GNSS[0], GNSS[1], GNSS[2] - 0.008);
+    add('gnss', antena);
+    const domo = new T.Mesh(new T.SphereGeometry(0.03, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), mat(0xe8e6df, { roughness: 0.6 }));
+    domo.rotation.x = Math.PI / 2;
+    domo.position.set(GNSS[0], GNSS[1], GNSS[2] + 0.003);
+    add('gnss', domo);
 
     // Câmera RGB-D: frame com x para a frente, inclinado 15° para baixo.
     const rgbd = new T.Group();
@@ -951,6 +963,7 @@
     criarLabel('Câmera RGB-D · VSLAM', 'parte', em(R, RGBD[0] + 0.02, 0, RGBD[2] + 0.06), 'rotulos', 'rgbd');
     criarLabel('Câmera de aquisição', 'parte', em(R, 0, 0, CAMDADOS[2] + 0.06), 'rotulos', 'camdados');
     criarLabel('IMU · /imu/data', 'parte', em(R, -0.05, 0, 0.37), 'rotulos', 'imu');
+    criarLabel('GNSS RTK · /gps/fix', 'parte', em(R, 0, 0, GNSS[2] + 0.08), 'rotulos', 'gnss');
     criarLabel('Rodas · /wheel/odom', 'parte', em(R, -0.35, -0.5, 0.22), 'rotulos', 'rodas');
     criarLabel('Chassi', 'parte', em(R, -0.3, 0.3, 0.2), 'rotulos', 'chassi');
     criarLabel('base_link', 'tf', em(R, 0.47, 0, 0.05), 'tf');
@@ -959,6 +972,7 @@
     criarLabel('vslam_camera_link', 'tf', em(S.robo.rgbd, 0.22, 0, 0.02), 'tf');
     criarLabel('data_camera_link', 'tf', em(S.robo.camdados, 0.05, 0, 0.2), 'tf');
     criarLabel('imu_link', 'tf', em(R, 0, -0.18, 0.35), 'tf');
+    criarLabel('gnss_link', 'tf', em(R, -0.2, 0, GNSS[2]), 'tf');
     criarLabel('map / odom (partida)', 'tf', em(fMap, 0, 0, 1.15), 'tf');
     S.labelFantasma = criarLabel('estimativa', 'fantasma', () => S.fantasma.g.localToWorld(new T.Vector3(0, 0, 0.35)), 'fantasma');
 

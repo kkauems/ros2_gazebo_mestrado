@@ -24,7 +24,7 @@ diferenças que o Agrobot pede:
    do fixo, importa: um yaw atrasado de 30 ms, girando no lugar a 1 rad/s,
    gira o map ~2 graus, e o waypoint a 11 m da partida pula ~0,4 m no odom
    (o robô não fechava o waypoint).
-3. map -> odom só de translação (publish_tf, quando o GNSS é o dono do map).
+3. map -> odom só de translação (mode owner, só GNSS: vslam:=false).
    Com o yaw do map igual ao do odom, a rotação entre os dois é zero; o
    map -> odom do robot_localization ainda balançava ~0,5 grau a cada giro
    no lugar (o yaw do EKF e o TF do odom em instantes um pouco diferentes),
@@ -32,7 +32,20 @@ diferenças que o Agrobot pede:
    transforma com um TF de 1 s atrás: o robô passava do waypoint e ficava
    girando. Aqui o map -> odom é a diferença das posições do /odometry/gps
    e do /odom no mesmo carimbo (interpolado), sem rotação.
-4. Braço de alavanca com a inclinação. A antena fica 0,88 m acima do
+4. Fusão com o VSLAM (mode fusion, gps_fusion:=true). O RTAB-Map publica
+   map_vslam -> odom (a correção dele) e este nó publica map -> map_vslam:
+   a correção do mapa do VSLAM pelo GNSS. É um filtro de Kalman de 2
+   estados (o deslocamento entre os dois mapas, um passeio aleatório com
+   FUSION_DRIFT m/sqrt(s), a deriva do VSLAM) atualizado por cada fixo com a
+   covariância do receptor: fixo (1,5 cm) puxa o VSLAM para o GNSS;
+   flutuante (0,5 m) quase não mexe; sem fixo, o deslocamento fica parado e
+   o VSLAM segue sozinho sob a copa. O alinhamento usa o trajeto do VSLAM
+   (map_vslam) em vez do odom: o rumo do VSLAM nos primeiros metros é melhor
+   que o das rodas.
+Nos dois modos com TF, a transformada sai a 20 Hz com carimbo TF_FUTURE s
+à frente, como o RTAB-Map faz com o map -> odom dele: quem procura o TF no
+instante do odom mais novo o encontra sem extrapolar.
+5. Braço de alavanca com a inclinação. A antena fica 0,88 m acima do
    base_link: numa encosta de 5% ela sai ~4 cm de cima dele, mais que o erro
    do RTK. A posição do base_link desconta R(roll, pitch, yaw) * braço, com
    roll e pitch da IMU e o yaw do odom.
@@ -44,13 +57,13 @@ Tópicos:
     /gps/fix        (sensor_msgs/NavSatFix)  entrada, do agrobot_driver
     /imu/data       (sensor_msgs/Imu)        entrada: roll e pitch
     /odom           (nav_msgs/Odometry)      entrada: yaw do EKF local
-    /odometry/gps   (nav_msgs/Odometry)      entrada: EKF global (só com
-                                              publish_tf, para o map -> odom)
+    /odometry/gps   (nav_msgs/Odometry)      entrada: EKF global (mode owner,
+                                              para o map -> odom)
     /gps/odometry   (nav_msgs/Odometry)      saída: x, y do base_link em map
                                               com a covariância do receptor
     /gps/yaw        (nav_msgs/Odometry)      saída: o yaw do /odom no map
-TF: odom -> base_link (alinhamento) e base_link -> gnss_link (braço);
-publica map -> odom com publish_tf.
+TF: odom (ou map_vslam) -> base_link (alinhamento) e base_link -> gnss_link
+(braço); publica map -> odom (owner) ou map -> map_vslam (fusion).
 """
 
 from collections import deque
@@ -61,6 +74,7 @@ from agrobot_webots import geodesy
 from geometry_msgs.msg import TransformStamped
 from nav_msgs.msg import Odometry
 import rclpy
+from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import (DurabilityPolicy, qos_profile_sensor_data, QoSProfile)
 from rclpy.time import Time
@@ -82,6 +96,12 @@ ANCHOR_RADIUS = 0.05
 # o do odom (ver config/ekf_gps.yaml). As fileiras seguram o do odom a ~0,5
 # grau da verdade no olival.
 YAW_STD = math.radians(0.2)
+# TF publicado à frente do relógio (s) e a que taxa (s).
+TF_FUTURE = 0.1
+TF_PERIOD = 0.05
+# Deriva do mapa do VSLAM (m/sqrt(s)): ~0,5 m em 8 min no olival.
+FUSION_DRIFT = 0.025
+MODES = ('compare', 'owner', 'fusion')
 
 
 def yaw_of(q):
@@ -113,8 +133,10 @@ class GnssLocalizer(Node):
         self.declare_parameter('align_distance', 8.0)
         self.declare_parameter('align_max_std', 0.05)
         self.declare_parameter('align_max_rms', 0.25)
-        # Publicar map -> odom (o launch liga quando o GNSS é o dono do map).
-        self.declare_parameter('publish_tf', False)
+        # compare: só /gps/odometry e o EKF global, sem TF (VSLAM dono);
+        # owner: map -> odom (só GNSS); fusion: map -> map_vslam.
+        self.declare_parameter('mode', 'compare')
+        self.declare_parameter('vslam_frame', 'map_vslam')
         self.map_frame = self.get_parameter('map_frame').value
         self.odom_frame = self.get_parameter('odom_frame').value
         self.base_frame = self.get_parameter('base_frame').value
@@ -123,7 +145,13 @@ class GnssLocalizer(Node):
             self.get_parameter('align_distance').value)
         self.align_max_std = float(self.get_parameter('align_max_std').value)
         self.align_max_rms = float(self.get_parameter('align_max_rms').value)
-        self.publish_tf = bool(self.get_parameter('publish_tf').value)
+        self.mode = self.get_parameter('mode').value
+        if self.mode not in MODES:
+            raise ValueError(f'mode {self.mode}: use um de {MODES}.')
+        self.vslam_frame = self.get_parameter('vslam_frame').value
+        # Frame cujo trajeto é casado com o GNSS no alinhamento.
+        self.reference_frame = (self.vslam_frame if self.mode == 'fusion'
+                                else self.odom_frame)
 
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
@@ -133,9 +161,16 @@ class GnssLocalizer(Node):
         self.odom_history = deque(maxlen=90)    # (ns, x, y) do /odom, ~3 s
         self.zone = None
         self.datum = None       # UTM do primeiro fixo (números pequenos)
-        self.pairs = []         # (UTM antena, odom base, yaw odom, roll, pitch)
+        self.pairs = []         # (UTM antena, base no odom/map_vslam, yaw, roll, pitch)
         self.pending = []       # fixos esperando o TF: (carimbo, UTM, roll, pitch)
         self.alignment = None   # (theta, tx, ty): UTM - datum -> map
+        self.tf_translation = (0.0, 0.0)   # map -> odom ou map -> map_vslam
+        # Fusão: deslocamento map_vslam -> map, variância por eixo, carimbo.
+        self.fusion_pending = []
+        self.offset = [0.0, 0.0]
+        self.offset_var = [0.0, 0.0]
+        self.offset_stamp = None
+        self.fusion_count = {'fixo': 0, 'outros': 0}
 
         self.create_subscription(NavSatFix, '/gps/fix', self.fix_callback, 10)
         self.create_subscription(Imu, '/imu/data', self.imu_callback,
@@ -143,10 +178,14 @@ class GnssLocalizer(Node):
         self.create_subscription(Odometry, '/odom', self.odom_callback, 10)
         self.publisher = self.create_publisher(Odometry, '/gps/odometry', 10)
         self.yaw_publisher = self.create_publisher(Odometry, '/gps/yaw', 10)
-        if self.publish_tf:
+        if self.mode != 'compare':
             self.tf_broadcaster = TransformBroadcaster(self)
+            self.create_timer(TF_PERIOD, self.publish_tf)
+        if self.mode == 'owner':
             self.create_subscription(Odometry, '/odometry/gps',
                                      self.global_callback, 10)
+        if self.mode == 'fusion':
+            self.create_timer(60.0, self.log_fusion)
         # Resultado do alinhamento (latched), para o log e para quem grava.
         self.alignment_publisher = self.create_publisher(
             String, '/gps/alignment',
@@ -154,7 +193,8 @@ class GnssLocalizer(Node):
         self.create_timer(0.1, self.process_pending)
         self.get_logger().info(
             f'Esperando {self.align_distance:.0f} m com RTK fixo para alinhar '
-            'o GNSS com o mapa (rumo pelo trajeto).')
+            f'o GNSS com o mapa (rumo pelo trajeto no {self.reference_frame}).'
+            f' Modo: {self.mode}.')
 
     # Entradas -------------------------------------------------------------
 
@@ -200,12 +240,18 @@ class GnssLocalizer(Node):
         if odom is None:
             return
         p = message.pose.pose.position
+        self.tf_translation = (p.x - odom[0], p.y - odom[1])
+
+    def publish_tf(self):
+        """map -> odom (owner) ou map -> map_vslam (fusion), à frente."""
+        stamp = self.get_clock().now() + Duration(seconds=TF_FUTURE)
         t = TransformStamped()
-        t.header.stamp = message.header.stamp
+        t.header.stamp = stamp.to_msg()
         t.header.frame_id = self.map_frame
-        t.child_frame_id = self.odom_frame
-        t.transform.translation.x = p.x - odom[0]
-        t.transform.translation.y = p.y - odom[1]
+        t.child_frame_id = (self.odom_frame if self.mode == 'owner'
+                            else self.vslam_frame)
+        t.transform.translation.x = self.tf_translation[0]
+        t.transform.translation.y = self.tf_translation[1]
         t.transform.rotation.w = 1.0
         self.tf_broadcaster.sendTransform(t)
 
@@ -238,6 +284,8 @@ class GnssLocalizer(Node):
                                         self.zone)
         if self.datum is None:
             self.datum = (east, north)
+            # A deriva do VSLAM conta desde a partida (os mapas nascem juntos).
+            self.offset_stamp = Time.from_msg(message.header.stamp)
         g = (east - self.datum[0], north - self.datum[1])
         variance = max(message.position_covariance[0],
                        message.position_covariance[4])
@@ -246,6 +294,10 @@ class GnssLocalizer(Node):
                 self.pending.append((Time.from_msg(message.header.stamp), g,
                                      self.roll_pitch))
             return
+        if self.mode == 'fusion':
+            self.fusion_pending.append(
+                (Time.from_msg(message.header.stamp), g, self.roll_pitch,
+                 variance, message.status.status))
         self.publish(message, g, lever)
 
     # Alinhamento ----------------------------------------------------------
@@ -253,9 +305,10 @@ class GnssLocalizer(Node):
     def process_pending(self):
         """Casa os fixos que esperam com o odom no mesmo carimbo."""
         now = self.get_clock().now()
+        self.process_fusion(now)
         while self.pending and self.alignment is None:
             stamp, g, (roll, pitch) = self.pending[0]
-            t = self.lookup(self.odom_frame, self.base_frame, stamp)
+            t = self.lookup(self.reference_frame, self.base_frame, stamp)
             if t is None:
                 if (now - stamp).nanoseconds * 1e-9 < TF_WAIT:
                     return          # o TF desse carimbo ainda pode chegar
@@ -319,6 +372,50 @@ class GnssLocalizer(Node):
             f'{rms * 100:.1f} cm, eixo x do map a {heading:.2f} graus do '
             'leste (UTM). A partir de agora o EKF global recebe o GNSS.')
         self.pairs = []
+
+    # Fusão com o VSLAM ---------------------------------------------------
+
+    def process_fusion(self, now):
+        """Kalman do deslocamento map_vslam -> map com cada fixo."""
+        while self.fusion_pending:
+            stamp, g, (roll, pitch), variance, status = self.fusion_pending[0]
+            t = self.lookup(self.vslam_frame, self.base_frame, stamp)
+            if t is None:
+                if (now - stamp).nanoseconds * 1e-9 < TF_WAIT:
+                    return
+                self.fusion_pending.pop(0)
+                continue
+            self.fusion_pending.pop(0)
+            theta, tx, ty = self.alignment
+            c, s = math.cos(theta), math.sin(theta)
+            yaw = yaw_of(t.rotation)
+            dx, dy = geodesy.lever_arm_offset(roll, pitch, yaw, self.lever)
+            gx = c * g[0] - s * g[1] + tx - dx
+            gy = s * g[0] + c * g[1] + ty - dy
+            z = (gx - t.translation.x, gy - t.translation.y)
+            if self.offset_stamp is not None:
+                dt = max(0.0, (stamp - self.offset_stamp).nanoseconds * 1e-9)
+                for k in (0, 1):
+                    self.offset_var[k] += FUSION_DRIFT ** 2 * dt
+            for k in (0, 1):
+                gain = self.offset_var[k] / (self.offset_var[k] + variance)
+                self.offset[k] += gain * (z[k] - self.offset[k])
+                self.offset_var[k] *= (1.0 - gain)
+            self.offset_stamp = stamp
+            self.tf_translation = tuple(self.offset)
+            key = ('fixo' if math.sqrt(variance) <= self.align_max_std
+                   else 'outros')
+            self.fusion_count[key] += 1
+
+    def log_fusion(self):
+        if self.alignment is None:
+            return
+        self.get_logger().info(
+            'Fusão GNSS + VSLAM: o GNSS desloca o mapa do VSLAM em '
+            f'({self.offset[0]:+.2f}, {self.offset[1]:+.2f}) m, sigma '
+            f'{math.sqrt(max(self.offset_var)) * 100:.1f} cm; fixos usados: '
+            f'{self.fusion_count["fixo"]} RTK fixo, '
+            f'{self.fusion_count["outros"]} flutuante/autônomo.')
 
     # Saída ----------------------------------------------------------------
 

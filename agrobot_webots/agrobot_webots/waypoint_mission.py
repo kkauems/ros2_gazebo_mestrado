@@ -134,6 +134,10 @@ GPS_WAYPOINT_FIELDS = [
     'gps_estado', 'gps_ekf_x', 'gps_ekf_y', 'gps_ekf_yaw',
     'erro_localizacao_gps_m',
 ]
+# Com a fusão GNSS + VSLAM (gps_fusion:=true): a pose do VSLAM sozinho
+# (map_vslam -> base_link), para comparar com a fundida (est_*).
+FUSION_TRAJECTORY_FIELDS = ['vslam_x', 'vslam_y', 'vslam_yaw']
+FUSION_WAYPOINT_FIELDS = ['vslam_x', 'vslam_y', 'erro_localizacao_vslam_m']
 # Uma medida do GNSS mais velha que isto (s) fica vazia no CSV (sem sinal ou
 # antes do alinhamento).
 GPS_MAX_AGE = 1.0
@@ -209,6 +213,10 @@ class WaypointMission(Node):
         self.declare_parameter('data_camera', False)
         # Grava o GNSS RTK nos CSVs (gps:=true no launch).
         self.declare_parameter('gps', False)
+        # Fusão GNSS + VSLAM: grava também a pose do VSLAM sozinho, do frame
+        # vslam_frame (gps_fusion:=true no launch).
+        self.declare_parameter('gps_fusion', False)
+        self.declare_parameter('vslam_frame', 'map_vslam')
         # Checagem dos waypoints pelas medidas do robô (waypoint_check.py):
         # recusa um ponto onde a pegada bate num obstáculo ou onde o robô não
         # consegue girar da direção em que chega até a de saída. A grade é o
@@ -295,6 +303,8 @@ class WaypointMission(Node):
         self.create_subscription(
             PointStamped, '/clicked_point', self.clicked_point_callback, 10)
         self.gps = bool(self.get_parameter('gps').value)
+        self.gps_fusion = bool(self.get_parameter('gps_fusion').value)
+        self.vslam_frame = self.get_parameter('vslam_frame').value
         self.gps_state = None       # (estado, visíveis, t)
         self.gps_fix = None         # (x, y, t) do /gps/odometry
         self.gps_ekf = None         # (x, y, yaw, t) do /odometry/gps
@@ -401,10 +411,10 @@ class WaypointMission(Node):
             row.update(gps_x=fix[0], gps_y=fix[1])
         return row
 
-    def estimated_pose(self):
+    def estimated_pose(self, frame=None):
         try:
             t = self.tf_buffer.lookup_transform(
-                self.frame, self.robot_frame, Time())
+                frame or self.frame, self.robot_frame, Time())
         except TransformException:
             return None
         return (t.transform.translation.x, t.transform.translation.y,
@@ -859,6 +869,13 @@ class WaypointMission(Node):
                 erro_localizacao_yaw_rad=abs(wrap_angle(est[2] - real[2])))
         if self.gps:
             row.update(self.gps_columns(waypoint=True))
+        if self.gps_fusion:
+            vslam = self.estimated_pose(self.vslam_frame)
+            if vslam:
+                row.update(vslam_x=vslam[0], vslam_y=vslam[1])
+                if real:
+                    row['erro_localizacao_vslam_m'] = math.hypot(
+                        vslam[0] - real[0], vslam[1] - real[1])
         return row
 
     def record_trajectory(self):
@@ -876,6 +893,11 @@ class WaypointMission(Node):
         }
         if self.gps:
             row.update(self.gps_columns())
+        if self.gps_fusion:
+            vslam = self.estimated_pose(self.vslam_frame)
+            if vslam:
+                row.update(vslam_x=vslam[0], vslam_y=vslam[1],
+                           vslam_yaw=vslam[2])
         self.trajectory_rows.append(row)
 
     def write_csv(self):
@@ -883,6 +905,9 @@ class WaypointMission(Node):
         prefix = os.path.join(self.output_dir, self.prefix)
         extra = ((GPS_WAYPOINT_FIELDS, GPS_TRAJECTORY_FIELDS) if self.gps
                  else ([], []))
+        if self.gps_fusion:
+            extra = (extra[0] + FUSION_WAYPOINT_FIELDS,
+                     extra[1] + FUSION_TRAJECTORY_FIELDS)
         for suffix, fields, rows in (
                 ('waypoints', WAYPOINT_FIELDS + extra[0], self.records),
                 ('trajetoria', TRAJECTORY_FIELDS + extra[1],
