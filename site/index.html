@@ -45,6 +45,11 @@
               <option value="ekf+vslam">EKF + VSLAM (oficial)</option>
               <option value="ekf">Só EKF (rodas + IMU)</option>
               <option value="ekf+slam">EKF + SLAM LiDAR (comparação)</option>
+              <optgroup label="GNSS RTK (dez., com ruído)">
+                <option value="vslam-gnss">Só VSLAM no map</option>
+                <option value="gnss">Só GNSS RTK</option>
+                <option value="gnss+vslam">GNSS + VSLAM</option>
+              </optgroup>
             </select>
           </label>
           <p id="nota-olival" class="nota" hidden>Rota do caso 4 (ida e volta, ~160 m): o robô segue a rota ideal, sem a pose estimada.</p>

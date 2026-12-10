@@ -358,8 +358,8 @@ window.ROTEIRO = [
   },
   {
     titulo: '3ª camada: GNSS RTK',
-    texto: '<p>A antena <b>GNSS RTK</b>, no topo do mastro, dá a posição no mundo com ~1 cm quando o RTK está <b>fixo</b>, sem acumular erro. Mas precisa de céu: sob a copa de uma oliveira os satélites somem, o RTK cai para <b>flutuante</b> (0,3 a 1 m de erro) e só volta a fixar fora dela. Na plantação o milho não tapa.</p><p>Sem bússola nem segunda antena, o rumo do mapa sai do trajeto dos primeiros 8 m. Três modos de localização no mapa:</p><ul><li><b>só VSLAM</b> (padrão): o GNSS é gravado para comparar</li><li><b>só GNSS</b> (<code>vslam:=false</code>)</li><li><b>GNSS + VSLAM</b> (<code>gps_fusion:=true</code>): o GNSS puxa o mapa do VSLAM quando está fixo; sob a copa, o VSLAM segue sozinho</li></ul>',
-    camera: 'sensores', camadas: ['rotulos', 'trilhas'], destaque: ['gnss'], no: 'gnss', mundo: 'olival',
+    texto: '<p>A antena <b>GNSS RTK</b>, no topo do mastro, dá a posição no mundo com ~1 cm quando o RTK está <b>fixo</b>, sem acumular erro. Mas precisa de céu: sob a copa de uma oliveira os satélites somem, o RTK cai para <b>flutuante</b> (0,3 a 1 m de erro) e só volta a fixar fora dela. Na plantação o milho não tapa.</p><p>Sem bússola nem segunda antena, o rumo do mapa sai do trajeto dos primeiros 8 m. Três modos de localização no mapa:</p><ul><li><b>só VSLAM</b> (padrão): o GNSS é gravado para comparar</li><li><b>só GNSS</b> (<code>vslam:=false</code>)</li><li><b>GNSS + VSLAM</b> (<code>gps_fusion:=true</code>): o GNSS puxa o mapa do VSLAM quando está fixo; sob a copa, o VSLAM segue sozinho</li></ul><p>No 3D, a rodada <b>só com o GNSS</b> no caso 2 (semente 101, ruído realista). Em <b>Localização</b>, troque para os outros dois modos da mesma comparação.</p>',
+    camera: 'cima', camadas: ['trilhas', 'fantasma'], destaque: ['gnss'], no: 'gnss', metodo: 'gnss', mundo: 'plantacao',
   },
   {
     titulo: 'A árvore de frames',
@@ -491,6 +491,9 @@ window.METODOS = {
   'ekf+vslam': { nome: 'EKF + VSLAM (oficial)', cor: '--vslam' },
   'ekf+vslam-loc': { nome: 'EKF + VSLAM, mapa salvo', cor: '--vslam' },
   'ekf+slam': { nome: 'EKF + SLAM LiDAR (comparação)', cor: '--slam' },
+  'vslam-gnss': { nome: 'Só VSLAM no map (GNSS gravado)', cor: '--vslam' },
+  'gnss': { nome: 'Só GNSS RTK', cor: '--gnss' },
+  'gnss+vslam': { nome: 'GNSS + VSLAM', cor: '--fusao' },
 };
 
 // Resultados atuais (claude/manual.md, seções 5 e 7; resultados/ nos arquivos

@@ -13,6 +13,9 @@
     'ekf': 0xf29e38,
     'ekf+vslam': 0x4aa3ff,
     'ekf+slam': 0xc678dd,
+    'vslam-gnss': 0x4aa3ff,
+    'gnss': 0xe06c75,
+    'gnss+vslam': 0x56d4e0,
     destaque: 0xffb627,
   };
 

@@ -76,8 +76,9 @@ Fechar o Webots encerra o launch inteiro.
 | `slam` | `false` | SLAM por LiDAR (slam_toolbox). Só para comparação (seção 10): com o VSLAM ligado (padrão) roda sem TF; sozinho, `slam:=true vslam:=false` |
 | `sensor_noise` | `true` | Ruído realista na IMU, nos encoders, nos dois LiDARs e na câmera RGB-D (seção 3). `false`: sensores ideais do Webots, com `-ideal` no rótulo dos CSVs |
 | `noise_seed` | `0` | Semente do ruído. `0` sorteia uma nova (sai no log do driver); outro valor repete o ruído de uma rodada |
-| `gps` | `false` | Receptor GNSS RTK e EKF global com ele (seção 5). Com o VSLAM (padrão) só compara e grava; com `vslam:=false`, o GNSS vira o dono do `map`. Acrescenta `+gps` ao rótulo |
-| `gps_degradation` | `true` | Com `gps:=true`: as copas das oliveiras bloqueiam satélites e o RTK cai de fixo para flutuante. `false`: céu aberto, sempre fixo (`+gps-ceu` no rótulo) |
+| `gps` | `true` | Receptor GNSS RTK e EKF global com ele (seção 5), um dos sensores principais. Liga sozinho na plantação e no olival (a arena não tem referência geográfica e fica sem). Três modos: com o VSLAM (padrão) o GNSS é gravado ao lado para comparar; com `vslam:=false` o GNSS é a localização global; com `gps_fusion:=true` os dois se juntam. Precisa de `ekf:=true`. Acrescenta `+gps` ao rótulo; `false` desliga |
+| `gps_fusion` | `false` | Fusão GNSS + VSLAM (seção 5): o RTAB-Map publica `map_vslam → odom` e o GNSS corrige a deriva do VSLAM com `map → map_vslam`. Exige `vslam:=true` e o GNSS ligado. Rótulo `+gps-fusao` |
+| `gps_degradation` | `true` | As copas das oliveiras bloqueiam satélites e o RTK cai de fixo para flutuante. `false`: céu aberto, sempre fixo (`-ceu` no rótulo) |
 | `operator` | `false` | Interface web do operador em http://localhost:8080 (seção 8) |
 | `operator_port`, `rosbridge_port` | `8080`, `9090` | Portas da página e do rosbridge (WebSocket) |
 
@@ -104,13 +105,15 @@ ros2 launch agrobot_webots simulation.launch.py world:=olive_grove.wbt ekf:=true
 ros2 launch agrobot_webots simulation.launch.py world:=plantation_field.wbt ekf:=true vslam:=true \
     data_camera:=true
 
-# Missão com o GNSS RTK gravado ao lado do VSLAM (comparação na mesma rodada)
+# Os três modos de localização global (GNSS RTK, seção 5), na mesma missão:
+# só VSLAM no map (padrão; o GNSS é gravado ao lado nos CSVs, para comparar)
+ros2 launch agrobot_webots simulation.launch.py world:=olive_grove.wbt waypoints:=caso4_olival_ida_volta
+# só GNSS (sem câmera RGB-D nem RTAB-Map)
 ros2 launch agrobot_webots simulation.launch.py world:=olive_grove.wbt waypoints:=caso4_olival_ida_volta \
-    gps:=true
-
-# Navegar só com o GNSS RTK como localização global (sem VSLAM; experimental, ver GNSS RTK na seção 5)
+    vslam:=false
+# GNSS + VSLAM (o GNSS corrige a deriva do mapa do VSLAM)
 ros2 launch agrobot_webots simulation.launch.py world:=olive_grove.wbt waypoints:=caso4_olival_ida_volta \
-    gps:=true vslam:=false
+    gps_fusion:=true
 
 # Operar pelo navegador (http://localhost:8080 no Windows): mapa, waypoints, varreduras,
 # joystick, câmeras e as fotos gravadas
@@ -148,7 +151,7 @@ os dados pelo TF).
 | Encoders das rodas | juntas das rodas | `/wheel/odom` | Velocidade do EKF |
 | Câmera RGB-D do VSLAM (modelo Intel RealSense D455) | (0,45; 0; 0,38), 15° para baixo, 424 × 240, 87°, 0,5–6 m, ~10 Hz | `/vslam_camera/color/image_raw`, `/vslam_camera/aligned_depth_to_color/image_raw`, `camera_info` | Entrada do RTAB-Map |
 | Câmera RGB de aquisição | (0; 0; 0,66), ~0,90 m do chão, olhando para a esquerda, 1280 × 960, 90°, 1 foto a cada ~1 s | `/data_camera/image_raw`, `/data_camera/camera_info` | Monitorização das plantas |
-| Receptor GNSS RTK (`gnss`, modelo u-blox ZED-F9P com antena multibanda), só com `gps:=true` | (0; 0; 0,88), acima do LiDAR 3D, ~1,12 m do chão (`gnss_link`) | `/gps/fix` (5 Hz), `/gps/rtk_state` | Localização global complementar (seção 5) e latitude/longitude das fotos |
+| Receptor GNSS RTK (`gnss`, modelo u-blox ZED-F9P com antena multibanda), ligado por padrão na plantação e no olival | (0; 0; 0,88), acima do LiDAR 3D, ~1,12 m do chão (`gnss_link`) | `/gps/fix` (5 Hz), `/gps/rtk_state` | Localização global (seção 5: comparação, sozinho ou em fusão com o VSLAM) e latitude/longitude das fotos |
 | Pose verdadeira (Supervisor) | `base_link` | `/ground_truth/odom` | Só para medir erro; nenhum estimador usa |
 
 Por quê:
@@ -183,7 +186,7 @@ Por quê:
 Plugin Python do `webots_ros2_driver` (carregado pelo `<plugin>` do URDF). A cada passo
 de 32 ms ele: converte `/cmd_vel` em velocidade das rodas; publica `/clock`, `/odom` (sem
 EKF), `/wheel/odom`, `/imu/data`, `/scan`, `/lidar3d/points`, `/joint_states`, as câmeras,
-o `/ground_truth/odom` e, com `gps:=true`, o `/gps/fix`.
+o `/ground_truth/odom` e, com o GNSS ligado, o `/gps/fix`.
 
 - **Por que o driver publica os sensores, e não o `webots_ros2_driver`:** os publicadores
   dele carimbam com o relógio do próprio nó, que fica parado ou atrasado. O Nav2 descartava
@@ -274,7 +277,8 @@ fileiras vão de x = 1,5 a 10,5 e as entrelinhas ficam em y = 0, ±1,8, ±3,6.
 latitude/longitude. O olival fica em Vilarinho dos Galegos (41,26627° N, 6,62568° O, 600 m); a
 plantação num ponto arbitrário do planalto de Bragança (41,8° N, 6,77° O, 680 m), porque só a
 posição relativa importa. O Webots projeta o mundo em UTM a partir dali (fuso 29): x é o leste e
-y o norte, e um metro no mundo é um metro em UTM. A arena não tem referência (`gps:=true` recusa).
+y o norte, e um metro no mundo é um metro em UTM. A arena não tem referência: lá o GNSS fica
+desligado (o launch avisa no log).
 
 O olival é gerado por `scripts/generate_olive_grove.py` (`--seed`, `--slope`, `--noise`; a
 oliveira é o PROTO `OliveTree`, em que só o tronco colide). No `odom`, as entrelinhas ficam em y = -14,
@@ -294,8 +298,10 @@ câmera RGB-D + /lidar3d/merged + odom do EKF ─► RTAB-Map ─► TF map → 
 Nav2 (costmaps com o /scan): planeja em map, controla em odom ─► /cmd_vel_raw
 /cmd_vel_raw ─► collision_monitor_limit ─► collision_monitor ─► /cmd_vel ─► driver
                 (lentidão, aproximação)     (parada)      (os dois com o /scan)
-com gps:=true: /gps/fix ─► gnss_localizer ─► /gps/odometry ─► EKF global ─► /odometry/gps
-               (+ rodas, yaw do /odom)       (gnss_localizer: map → odom só com vslam:=false)
+GNSS RTK: /gps/fix ─► gnss_localizer ─► /gps/odometry ─► EKF global ─► /odometry/gps
+                    (+ rodas, yaw do /odom)
+  vslam:=false:     gnss_localizer publica map → odom (no lugar do RTAB-Map)
+  gps_fusion:=true: RTAB-Map publica map_vslam → odom; gnss_localizer, map → map_vslam
 ```
 
 ### EKF (`config/ekf.yaml`, `ekf:=true`)
@@ -507,12 +513,14 @@ a nuvem do LiDAR 3D. Escolhas e motivos:
 - **Com o LiDAR 3D e a camada de segurança**, o caso 2 da bateria final (5 sementes, seção 7)
   ficou com ATE de 0,10 ± 0,04 m e todos os waypoints no alvo.
 
-### GNSS RTK (`gps:=true`, opcional)
+### GNSS RTK (`gps:=true`, ligado por padrão)
 
-Camada global complementar ao VSLAM, desligada por padrão (as rodadas oficiais não mudam). O
-RTK é o padrão da robótica agrícola em campo aberto (~2 cm) e não deriva; mas exige uma base
-ou uma rede NTRIP (custo e infraestrutura) e perde o fixo quando a copa das árvores tapa o
-céu, que é justamente onde o VSLAM continua valendo. Peças:
+Um dos sensores principais, ligado por padrão na plantação e no olival. O RTK é o padrão da
+robótica agrícola em campo aberto (~2 cm) e não deriva; mas exige uma base ou uma rede NTRIP
+(custo e infraestrutura) e perde o fixo quando a copa das árvores tapa o céu, que é
+justamente onde o VSLAM continua valendo. Por isso há três modos, para comparar a localização
+no mapa: só VSLAM (padrão, o GNSS gravado ao lado), só GNSS (`vslam:=false`) e os dois juntos
+(`gps_fusion:=true`). Peças:
 
 - **Receptor (`gnss_model.py`, no driver):** o GPS do Webots dá a posição verdadeira da antena
   em latitude/longitude; o driver soma o erro do estado da solução e publica `/gps/fix`
@@ -573,17 +581,31 @@ céu, que é justamente onde o VSLAM continua valendo. Peças:
   `/odometry/gps`. Sem o giroscópio aqui: com ele e σ 1°, o `map → odom` balançava ~2° a cada
   giro no lugar (rodas e giroscópio discordam no giro) e o robô não fechava os waypoints. Assim o
   yaw do `map` é o do `odom` e o `map → odom` só translada.
-- **Quem publica `map → odom`:** um só dono (seção acima). Com `vslam:=true` (padrão) é o
-  RTAB-Map, e o EKF global roda sem TF, só para comparar: os CSVs das missões ganham as colunas
-  do GNSS (seção 7). Com `vslam:=false` (e `slam:=false`) o dono é o `gnss_localizer`: o
-  `map → odom` é só a translação entre a posição do EKF global e a do `/odom` no mesmo instante
-  (o yaw dos dois é o mesmo). O `map → odom` do próprio robot_localization balançava ~0,5° a
-  cada giro no lugar; com o `odom` a 20+ m da origem, o waypoint que o Nav2 transforma com um TF
-  de até 1 s atrás saltava ~0,2 m, e o robô passava do ponto e ficava girando. O Nav2 planeja no
-  `map` do GNSS. Juntar os dois (RTAB-Map e GNSS no mesmo filtro) fica como trabalho
-  futuro.
-- **Na dissertação:** o RTK entra como camada complementar ou como referência de comparação,
-  não como substituto: a localização oficial continua o VSLAM.
+- **Quem publica `map → odom` (os três modos, parâmetro `mode` do `gnss_localizer`):**
+  - *Só VSLAM* (padrão, `mode: compare`): o RTAB-Map. O EKF global roda sem TF, só para
+    comparar: os CSVs das missões ganham as colunas do GNSS (seção 7).
+  - *Só GNSS* (`vslam:=false`, `mode: owner`): o `gnss_localizer`. O `map → odom` é só a
+    translação entre a posição do EKF global e a do `/odom` no mesmo instante (o yaw dos dois
+    é o mesmo). O `map → odom` do próprio robot_localization balançava ~0,5° a cada giro no
+    lugar; com o `odom` a 20+ m da origem, o waypoint que o Nav2 transforma saltava ~0,2 m, e o
+    robô passava do ponto e ficava girando. O Nav2 planeja no `map` do GNSS.
+  - *GNSS + VSLAM* (`gps_fusion:=true`, `mode: fusion`): o RTAB-Map passa a publicar
+    `map_vslam → odom` (o mapa dele, com os fechamentos de laço) e o `gnss_localizer` publica
+    `map → map_vslam`, uma translação que tira a deriva do VSLAM. O alinhamento do GNSS é feito
+    contra o trajeto no `map_vslam` (e não no `odom`). A cada fixo, a diferença entre a posição
+    do GNSS e a do VSLAM no mesmo instante entra num filtro de Kalman de dois estados (x, y do
+    deslocamento): passeio aleatório de 2,5 cm/√s (a deriva do VSLAM) e a variância declarada
+    pelo receptor como ruído da medida. Com o RTK fixo (σ 1,5 cm) o deslocamento segue o GNSS
+    em poucos segundos; no flutuante (σ 0,5 m) o filtro quase não se mexe e o mapa fica no
+    VSLAM. O rumo continua o do VSLAM (o GNSS de antena única não dá rumo melhor). O log mostra
+    o deslocamento a cada minuto, e os CSVs ganham a pose só do VSLAM (`vslam_x`, `vslam_y`,
+    `vslam_yaw`) para medir o ganho.
+- **TF do GNSS no futuro:** nos modos só GNSS e fusão o TF sai a 20 Hz carimbado 0,1 s à
+  frente, como o RTAB-Map faz com o `map → odom`. Sem isso o Nav2 e o costmap pediam o TF num
+  instante um pouco mais novo que o último publicado e esperavam ou extrapolavam.
+- **Na dissertação:** a localização oficial continua o VSLAM; o GNSS entra como sensor
+  principal na comparação dos três modos (tabela abaixo) e como a forma de tirar a deriva do
+  VSLAM onde o céu está aberto.
 
 **Resultados (semente 101, `resultados/gnss_rtk/` nos arquivos do projeto):**
 
@@ -836,7 +858,7 @@ Cada pasta tem:
 - `camera_info.yaml`: intrínsecos, no formato do `camera_calibration_parsers`;
 - `origem.yaml`: pose verdadeira da partida no mundo do Webots (x, y, z, yaw), para levar as
   plantas do `.wbt` ao frame das colunas `real_*` na avaliação.
-- com `gps:=true`, mais quatro colunas no `fotos.csv`: `gps_latitude`, `gps_longitude`,
+- com o GNSS ligado, mais quatro colunas no `fotos.csv`: `gps_latitude`, `gps_longitude`,
   `gps_altitude` (da antena, na leitura do GNSS mais perto do carimbo da foto, até 0,3 s) e
   `gps_estado`. É a georreferência absoluta (WGS84) de cada foto, para cruzar com outros
   dados do campo; com o RTK fixo, ~1 cm na antena (a câmera fica 0,22 m abaixo dela).
@@ -962,19 +984,23 @@ na seção 5 (teleoperação).
 
 **Resultados:** cada rodada grava em `dados/missions/` um
 `<caso>_<modo>_<data>_waypoints.csv` (um por waypoint) e um `_trajetoria.csv` (pose estimada
-e verdadeira a 5 Hz). O modo é `ekf`, `ekf+vslam`, `ekf+vslam-loc` ou `ekf+slam`. Para a
+e verdadeira a 5 Hz). O modo é `ekf`, `ekf+vslam`, `ekf+vslam-loc` ou `ekf+slam`, com os
+sufixos das opções ligadas: o GNSS (padrão na plantação e no olival) acrescenta `+gps`, ou
+`+gps-fusao` na fusão (`ekf-vo+vslam+gps` é o só VSLAM, `ekf-vo+gps` o só GNSS). Para a
 tabela (atingidos, tempo, distância, erro final, ATE, erro máximo):
 
 ```bash
 python3 agrobot_webots/scripts/summarize_missions.py   # lê dados/missions/; ou passe pastas/CSVs
 ```
 
-Com `gps:=true` os dois CSVs ganham as colunas do GNSS: na trajetória, `gps_estado`,
+Com o GNSS ligado os dois CSVs ganham as colunas do GNSS: na trajetória, `gps_estado`,
 `gps_visiveis`, `gps_x`/`gps_y` (a medida do GNSS no `map`, depois do alinhamento) e
 `gps_ekf_x`/`gps_ekf_y`/`gps_ekf_yaw` (o EKF global); nos waypoints, o estado, o EKF global e
 `erro_localizacao_gps_m`. O `summarize_missions.py` acrescenta `ATE GNSS`, `máx. GNSS` (o
 EKF global contra a pose verdadeira) e `% fixo`. Na rodada com VSLAM, as duas estimativas
-saem da mesma trajetória: comparação direta.
+saem da mesma trajetória: comparação direta. Na fusão (`gps_fusion:=true`) entram também
+`vslam_x`/`vslam_y`/`vslam_yaw` (a pose só do VSLAM, no `map_vslam`) e, na tabela, `ATE VSLAM` e
+`máx. VSLAM`: o ATE principal é o da pose fundida.
 
 Compare pelo ATE e pelo erro máximo, não pelo erro final: o robô chega perto de onde ele
 *acha* que o alvo está, mesmo com a estimativa errada. Rode cada caso várias vezes; com a
@@ -1169,8 +1195,9 @@ histórico, o passo 3 e a comparação com ruído) e os próximos passos.
 - **No uso:** setas ← → passam o roteiro, espaço pausa, `g` alterna 3D e grafo, `p` esconde
   o painel. Clicar numa parte do robô mostra os nós que a usam.
 - **A missão na plantação é a real:** as rodadas do caso 2 (uma por método) vêm dos CSVs
-  do passo 3 (outubro, sensores ideais); a trilha verde é a pose verdadeira, a colorida é a
-  estimada. No olival o robô só segue a rota do caso 4, sem pose estimada: o 3D não usa as
+  do passo 3 (outubro, sensores ideais) e, no grupo "GNSS RTK" do seletor Localização, dos
+  três modos de localização no `map` (dezembro, ruído realista, semente 101: só VSLAM, só
+  GNSS, GNSS + VSLAM); a trilha verde é a pose verdadeira, a colorida é a estimada. No olival o robô só segue a rota do caso 4, sem pose estimada: o 3D não usa as
   rodadas medidas do olival, que estão na aba Resultados.
 - **Mudar textos** (nós, roteiro, próximos passos, resultados): `site/js/dados.js`.
 - **Estudo dos algoritmos (`site/estudo.html`):** página de texto, para a defesa, com o
@@ -1190,8 +1217,9 @@ histórico, o passo 3 e a comparação com ruído) e os próximos passos.
   `codigo.html` e os links de volta no `estudo.html`. **Depois de mudar código citado, rode o
   script**; se um texto de referência sumiu, ele para com erro dizendo qual (ajuste o modelo).
   Edite os comentários no modelo, nunca no `codigo.html`.
-- **Se o chassi ou as rodadas mudarem:** `python3 site/gerar_dados.py <pasta dos CSVs>`
-  regenera `js/malha_chassi.js` e `js/trajetorias.js` (o navegador não deixa uma página
+- **Se o chassi ou as rodadas mudarem:** `python3 site/gerar_dados.py <pastas dos CSVs>`
+  regenera `js/malha_chassi.js` e `js/trajetorias.js` (as rodadas ficam em `RUNS`, no próprio
+  script; o navegador não deixa uma página
   aberta do disco ler outros arquivos, por isso os dados vão embutidos em `.js`).
 
 ## 10. Legado e comparação
@@ -1240,7 +1268,7 @@ histórico, o passo 3 e a comparação com ruído) e os próximos passos.
   marcos, e o sistema calcula e grava o fator do raio e o ganho do escorregamento daquele robô
   naquele solo, sem editar arquivo e sem a pose verdadeira. Também falta calibrar a plantação
   (lá o VSLAM fecha laço a cada entrelinha de 9 m e o erro de distância é menor).
-- **GNSS RTK simulado** (`gps:=true`): satélites parados no céu durante a rodada (andam ~0,5°
+- **GNSS RTK simulado:** satélites parados no céu durante a rodada (andam ~0,5°
   por minuto), copa como elipsoide sólido, sem multicaminho de troncos e chão, sem fixo errado
   (ambiguidade resolvida errada, raro mas possível sob copa), sem latência e sem perda da
   correção da base (rádio ou NTRIP). O milho não obstrui. Os limiares de satélites são
