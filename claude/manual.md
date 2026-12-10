@@ -624,15 +624,15 @@ no mapa: só VSLAM (padrão, o GNSS gravado ao lado), só GNSS (`vslam:=false`) 
   com erro mediano de 46 cm (máx. 74 cm) na medida e 24 cm (máx. 42 cm) no EKF global (as rodas
   seguram); refixou ao sair (24 satélites). Fixo: 1,8 cm de mediana, 3,5 cm no p95. Na borda da
   copa (1 m do tronco, robô passando ao lado) o fixo não caiu (mínimo de 19 satélites).
-- **Tolerância de chegada só com o GNSS** (`vslam:=false`): 0,3 m em vez de 0,15 m
-  (argumento `xy_goal_tolerance` do `navigation.launch.py`, escolhido pelo
-  `simulation.launch.py`). No olival, ao girar no lugar na encosta o robô escorrega 0,1 a
-  0,3 m de verdade. O GNSS mostra esse escorregamento (o VSLAM e as rodas quase não): no meio
-  do giro para o rumo do waypoint o robô saía dos 0,15 m, o Regulated Pure Pursuit voltava a
-  mirar o ponto, girava de novo e escorregava de novo, sem fechar o waypoint (o progress
-  checker abortava a cada 15 s). Com o VSLAM isso não apareceu; o provável é que a correção
-  dele chegue em saltos e o escorregamento fique dentro da tolerância até lá. Os outros modos continuam com
-  0,15 m.
+- **Tolerância de chegada com o GNSS no `map`** (`vslam:=false` ou `gps_fusion:=true`):
+  0,3 m em vez de 0,15 m (argumento `xy_goal_tolerance` do `navigation.launch.py`, escolhido
+  pelo `simulation.launch.py`). No olival, ao girar no lugar na encosta o robô escorrega 0,1 a
+  0,3 m de verdade. O GNSS mostra esse escorregamento (o VSLAM sozinho e as rodas quase não):
+  no meio do giro para o rumo do waypoint o robô saía dos 0,15 m, o Regulated Pure Pursuit
+  voltava a mirar o ponto, girava de novo e escorregava de novo, sem fechar o waypoint (o
+  progress checker abortava a cada 15 s). Aconteceu nos dois modos em que o GNSS corrige o
+  `map`. Só com o VSLAM isso não apareceu; o provável é que a correção dele chegue em saltos e
+  o escorregamento fique dentro da tolerância até lá. O modo só VSLAM continua com 0,15 m.
 
 ### Nav2 (`config/nav2_params.yaml`, `launch/navigation.launch.py`)
 
@@ -641,7 +641,7 @@ no mapa: só VSLAM (padrão, o GNSS gravado ao lado), só GNSS (`vslam:=false`) 
 - Com `vslam:=true` (ou `slam:=true`), o planner, o bt_navigator e o costmap global ficam em
   `map`; o controlador e o costmap local ficam sempre em `odom` (REP-105).
 - Regulated Pure Pursuit com giro no lugar, NavFn com `allow_unknown`, velocidade até
-  0,5 m/s e 1,0 rad/s, tolerância 0,15 m / 0,3 rad (0,3 m só com o GNSS como localização,
+  0,5 m/s e 1,0 rad/s, tolerância 0,15 m / 0,3 rad (0,3 m quando o GNSS corrige o `map`,
   ver GNSS RTK acima).
 - Footprint 1,2 × 1,12 m (as rodas saem do chassi) e inflação 0,7 m.
 - `min_obstacle_height: -1.0` na camada e na fonte: o LiDAR fica abaixo do `base_link`.
