@@ -29,7 +29,7 @@
 
     <main id="texto">
 <h1>Os algoritmos do Agrobot, nó por nó</h1>
-<p class="lead">Material de estudo para a defesa. A aba <a href="codigo.html">Código comentado</a> mostra o código de cada parte, com links de volta para cá. Para cada nó ROS 2 do sistema oficial (Webots + EKF + VSLAM com RTAB-Map + Nav2), o que o algoritmo faz por dentro, as equações, os parâmetros que usamos, por que ele foi escolhido no lugar das alternativas e o que os resultados do projeto mostram.</p>
+<p class="lead">Material de estudo para a defesa. A aba <a href="codigo.html">Código comentado</a> mostra o código de cada parte, com links de volta para cá. Para cada nó ROS 2 do sistema oficial (Webots + EKF + VSLAM com RTAB-Map + GNSS RTK + Nav2), o que o algoritmo faz por dentro, as equações, os parâmetros que usamos, por que ele foi escolhido no lugar das alternativas e o que os resultados do projeto mostram.</p>
 
 <div class="caixa cuidado"><span class="rot">Como ler</span>
 <p>Cada seção de nó tem: <b>o problema</b> que ele resolve, <b>o algoritmo</b> (com equações), <b>os parâmetros</b> que importam, uma caixa verde <b>por que este</b> (alternativas e motivo), uma caixa azul <b>no projeto</b> (medidas nossas) e perguntas prováveis da <b>banca</b> (clique para abrir). As fontes são o código e as configurações do repositório (<code>agrobot_webots/</code>) e o <code>claude/manual.md</code>; os números de resultados vêm das baterias nos arquivos do projeto. Gazebo e slam_toolbox aparecem só como comparação e legado.</p>
@@ -52,6 +52,9 @@ LOCALIZAÇÃO GLOBAL (map → odom, 1 Hz, corrige a deriva, pode saltar)
   câmera RGB-D ─► rgbd_sync ─┐
   LiDAR 3D + /scan ─► lidar_merge ─┴─► rtabmap ─► TF map → odom, grafo, grade
                                                └─► stable_map ─► /rtabmap/map
+  GNSS RTK (gnss_model no driver) ─► /gps/fix ─► gnss_localizer ─► ekf_gps_node ─┐
+                                    (alinha ao mapa, braço de alavanca, yaw)       └─► TF map → odom
+  (só GNSS: o GNSS é o dono de map → odom; GNSS + VSLAM: filtro de Kalman em map → map_vslam)
 
 NAVEGAÇÃO (Nav2): planeja em map, controla em odom
   waypoint_mission ─► waypoint_follower ─► bt_navigator ─► planner (NavFn) + controller (RPP)
@@ -82,7 +85,7 @@ DADOS: câmera de aquisição ─► data_recorder (foto + pose map → câmera)
   <text class="ts" x="720" y="124">imu</text><text class="ts" x="720" y="164">rodas</text>
   <text class="ts" x="790" y="198" text-anchor="end">robot_state_publisher (URDF)</text>
 </svg>
-<figcaption>Cada transformação tem um dono só. O controlador do Nav2 trabalha em <code>odom</code> (sem saltos); o planejador, o objetivo e as fotos ficam em <code>map</code> (sem deriva).</figcaption>
+<figcaption>Cada transformação tem um dono só: o RTAB-Map no modo só VSLAM, o <code>gnss_localizer</code> no modo só GNSS. No modo GNSS + VSLAM a cadeia ganha um elo, <code>map → map_vslam → odom</code>: o RTAB-Map publica o segundo e o filtro do GNSS o primeiro (seção 6.5). O controlador do Nav2 trabalha em <code>odom</code> (sem saltos); o planejador, o objetivo e as fotos ficam em <code>map</code> (sem deriva).</figcaption>
 </figure>
 
 <p>A pose do robô no mapa é a composição \(T^{map}_{base} = T^{map}_{odom}\,T^{odom}_{base}\). O EKF dá \(T^{odom}_{base}\) a 30 Hz, suave mas com deriva, porque nenhuma entrada dele mede posição. O RTAB-Map dá a correção \(T^{map}_{odom}\), que só muda quando um fechamento de laço reotimiza o grafo. É a divisão da REP-105: um controlador que seguisse a pose de <code>map</code> veria saltos de dezenas de centímetros a cada correção e daria trancos; um planejador em <code>odom</code> planejaria sobre uma pose que deriva.</p>
@@ -110,10 +113,10 @@ DADOS: câmera de aquisição ─► data_recorder (foto + pose map → câmera)
 <h2>2. Simulação, driver e sensores</h2>
 
 <h3 id="no-webots">2.1 Webots (simulador)</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-driver-passo">2.1 O passo do driver: do comando às rodas</a> · <a href="codigo.html#cod-mundos">9.1 plantation_field</a> · <a href="codigo.html#cod-olival">9.2 olive_grove</a></p>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-driver-passo">2.1 O passo do driver: do comando às rodas</a> · <a href="codigo.html#cod-mundos">10.1 plantation_field</a> · <a href="codigo.html#cod-olival">10.2 olive_grove</a></p>
 <div class="meta-no"><span><b>O que é:</b> simulador de corpos rígidos</span><span><b>Arquivos:</b> <code>worlds/*.wbt</code>, <code>protos/agrobot.proto</code></span></div>
 <p><b>Algoritmo.</b> O Webots integra a dinâmica dos corpos rígidos com o motor ODE (Open Dynamics Engine) a passo fixo (<code>basicTimeStep</code> de 32 ms no nosso mundo): resolve as forças de contato roda-solo com atrito de Coulomb (coeficiente 0,7 na plantação, 0,8 no olival) como um problema de complementaridade linear (LCP) a cada passo. É esse modelo de contato que faz o skid-steer derrapar nas curvas e escorregar de través na encosta, sem nada programado por nós. Os sensores são calculados pelo renderizador (câmeras, range finder) e por lançamento de raios (LiDARs).</p>
-<p><b>Pose verdadeira.</b> O robô é um <i>Supervisor</i>: lê a própria pose exata e publica em <code>/ground_truth/odom</code>. Nenhum estimador assina esse tópico; ele só serve de gabarito para as métricas (seção 7.6) e para a calibração (seção 4.5).</p>
+<p><b>Pose verdadeira.</b> O robô é um <i>Supervisor</i>: lê a própria pose exata e publica em <code>/ground_truth/odom</code>. Nenhum estimador assina esse tópico; ele só serve de gabarito para as métricas (seção 9.5) e para a calibração (seção 4.5).</p>
 <p><b>Mundos.</b> Gerados por script (semente fixa), nunca editados à mão: <code>generate_plantation_field.py</code> (6 fileiras de milho de 9 m, entrelinhas de 1,8 m, camalhões, torrões, pedras, galhos) e <code>generate_olive_grove.py</code> (65 oliveiras em grade 7 × 7 m, encosta de 4 a 5% para +y, montes de poda, moroiços). A arena é legado e não entra nos resultados.</p>
 <div class="caixa porque"><span class="rot">Por que Webots</span>
 <p>Roda nativo no Windows, onde o trabalho é feito, com o ROS 2 no WSL2 falando com ele pelo <code>webots_ros2_driver</code>. O Gazebo (pacotes <code>agrobot_gazebo</code>, <code>agrobot_control</code>) foi a primeira versão e ficou como legado.</p>
@@ -247,7 +250,7 @@ DADOS: câmera de aquisição ─► data_recorder (foto + pose map → câmera)
 <h2>3. Localização local: o EKF</h2>
 
 <h3 id="no-ekf">3.1 ekf_filter_node: filtro de Kalman estendido</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-ekf-entradas">3.1 O que entra no EKF</a> · <a href="codigo.html#cod-ekf-q">3.2 O ruído de processo Q</a> · <a href="codigo.html#cod-ekf-cadeia">3.3 Como o launch monta a cadeia rodas → correções → EKF</a></p>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-ekf-entradas">3.1 O que entra no EKF</a> · <a href="codigo.html#cod-ekf-q">3.2 O ruído de processo Q</a> · <a href="codigo.html#cod-ekf-cadeia">3.3 Como o launch monta a cadeia rodas → correções → EKF</a> · <a href="codigo.html#cod-gnss-ekf">6.9 ekf_gps_node: o EKF global</a></p>
 <div class="meta-no"><span><b>Pacote:</b> robot_localization (<code>ekf_node</code>)</span><span><b>Config:</b> <code>config/ekf.yaml</code> (+ <code>ekf_row_heading.yaml</code> no olival)</span><span><b>Ritmo:</b> 30 Hz</span><span><b>Publica:</b> <code>/odom</code>, TF <code>odom → base_link</code></span></div>
 
 <h4>O problema</h4>
@@ -303,7 +306,7 @@ y_{k+1} &= y_k + (v_x\sin\psi + v_y\cos\psi)\,\Delta t + \tfrac12(a_x\sin\psi + 
 <div class="caixa porque"><span class="rot">Por que EKF (e por que o robot_localization)</span>
 <ul>
 <li><b>Contra a odometria pura das rodas:</b> o yaw das rodas do skid-steer erra a cada curva; o EKF permite pegar o yaw de outro sensor e pesar cada um pela incerteza.</li>
-<li><b>Contra um filtro complementar escrito à mão:</b> o EKF dá a covariância (usada pelo RViz, pelo RTAB-Map como peso dos elos e para entender a deriva) e aceita entradas novas (fileiras, VO, GNSS no futuro) só com configuração.</li>
+<li><b>Contra um filtro complementar escrito à mão:</b> o EKF dá a covariância (usada pelo RViz, pelo RTAB-Map como peso dos elos e para entender a deriva) e aceita entradas novas (fileiras, VO) só com configuração. O GNSS RTK entrou justamente assim: um segundo EKF do mesmo pacote, só com configuração (seção 6.4).</li>
 <li><b>Contra UKF:</b> o modelo é quase linear em intervalos de 33 ms (o yaw muda pouco num passo); a linearização do EKF não é o gargalo, e o UKF custa mais. O pacote tem os dois; o EKF é o padrão da comunidade.</li>
 <li><b>Contra filtro de partículas:</b> partículas servem quando a crença é multimodal (localização global num mapa). Aqui a crença local é unimodal e gaussiana; a multimodalidade (qual entrelinha?) é tratada pelo VSLAM com o EKF como chute.</li>
 <li>Foi também sugestão do orientador e é o padrão em ROS para fusão (REP-105).</li>
@@ -439,7 +442,7 @@ y_{k+1} &= y_k + (v_x\sin\psi + v_y\cos\psi)\,\Delta t + \tfrac12(a_x\sin\psi + 
 \[ v_y = g_{esc}\,\sin(\phi - \phi_0)\,|v_x|, \qquad \sigma_{v_y}' = \sigma_{v_y} + 0{,}5\,|v_y| \]
 <p>com \(\phi\) o roll da IMU, \(\phi_0\) o offset fixo do roll (o offset do acelerômetro vira inclinação aparente) e \(g_{esc}\) o ganho do solo (negativo: roll positivo, lado esquerdo mais alto, escorrega para a direita). Proporcional a \(|v_x|\) porque o escorregamento lateral acompanha a derrapagem longitudinal dos pneus; parado, o atrito estático segura o robô. A variância cresce com a correção: o modelo é simples e o solo muda.</p>
 <div class="caixa projeto"><span class="rot">No projeto</span>
-<p>Ganhos calibrados de −0,15 a −0,17 nas 5 sementes (é do solo, quase não muda com o robô). O modelo explica 33 a 43% da velocidade lateral verdadeira (o resto é o vaivém do controlador). Com o raio calibrado + <code>imu</code>, o caso 4 foi de ATE 0,91 para 0,41 m, melhor nas 5 sementes (teste t pareado, p = 0,004), e o robô no alvo de 29 para 67% dos waypoints; no caso 5, que sobe e desce a encosta quase sem andar de través, empatou (0,63 m) com metade da dispersão. Foi a melhor combinação e virou o padrão no olival (seção 11).</p>
+<p>Ganhos calibrados de −0,15 a −0,17 nas 5 sementes (é do solo, quase não muda com o robô). O modelo explica 33 a 43% da velocidade lateral verdadeira (o resto é o vaivém do controlador). Com o raio calibrado + <code>imu</code>, o caso 4 foi de ATE 0,91 para 0,41 m, melhor nas 5 sementes (teste t pareado, p = 0,004), e o robô no alvo de 29 para 67% dos waypoints; no caso 5, que sobe e desce a encosta quase sem andar de través, empatou (0,63 m) com metade da dispersão. Foi a melhor combinação e virou o padrão no olival (seção 12).</p>
 </div>
 
 <h3 id="rumo">4.4 row_heading: rumo pelas fileiras no LiDAR 3D</h3>
@@ -541,7 +544,7 @@ y_{k+1} &= y_k + (v_x\sin\psi + v_y\cos\psi)\,\Delta t + \tfrac12(a_x\sin\psi + 
 \[ g = \frac{\sum_i x_i\, v_{y,i}}{\sum_i x_i^2}, \qquad R^2 = 1 - \frac{\operatorname{var}(v_y - g x)}{\operatorname{var}(v_y)}. \]</li>
 </ul>
 <div class="caixa projeto"><span class="rot">No projeto</span>
-<p>Raio medido nas 5 sementes da bateria: ×1,0174 (101), ×0,9967 (202), ×1,0036 (303), ×1,0058 (404) e ×0,9841 (505); nas sementes 101 e 303, contra 1,0180 e 1,0039 sorteados pelo ruído. Offset do roll a até 0,04° do verdadeiro. Na ida do caso 4, semente 101, o erro ao longo da fileira caiu de 1,1 m para 0,1 m. Sozinho (2 sementes), o raio não melhorou a média (sobra o erro lateral); com <code>imu</code>, sim (5 sementes, seção 11). Trabalho futuro: uma calibração feita pelo operador na interface web, sem pose verdadeira.</p>
+<p>Raio medido nas 5 sementes da bateria: ×1,0174 (101), ×0,9967 (202), ×1,0036 (303), ×1,0058 (404) e ×0,9841 (505); nas sementes 101 e 303, contra 1,0180 e 1,0039 sorteados pelo ruído. Offset do roll a até 0,04° do verdadeiro. Na ida do caso 4, semente 101, o erro ao longo da fileira caiu de 1,1 m para 0,1 m. Sozinho (2 sementes), o raio não melhorou a média (sobra o erro lateral); com <code>imu</code>, sim (5 sementes, seção 12). Trabalho futuro: uma calibração feita pelo operador na interface web, sem pose verdadeira.</p>
 </div>
 </section>
 
@@ -644,7 +647,7 @@ y_{k+1} &= y_k + (v_x\sin\psi + v_y\cos\psi)\,\Delta t + \tfrac12(a_x\sin\psi + 
 <tr><th>Alternativa</th><th>Por que não</th></tr>
 <tr><td>ORB-SLAM3</td><td>Bom em precisão, mas sem pacote no Jazzy (compilar à mão), sem odometria externa e só pontos esparsos: não entrega grade para navegar nem modo de localização pronto.</td></tr>
 <tr><td>Isaac ROS Visual SLAM (cuVSLAM)</td><td>Exige GPU NVIDIA com CUDA e Docker; complicado no WSL2.</td></tr>
-<tr><td>slam_toolbox</td><td>Só LiDAR 2D; ficou como comparação e perde o yaw nas cabeceiras (seção 10).</td></tr>
+<tr><td>slam_toolbox</td><td>Só LiDAR 2D; ficou como comparação e perde o yaw nas cabeceiras (seção 11).</td></tr>
 <tr><td><b>RTAB-Map</b></td><td><b>Escolhido:</b> pacote pronto no Jazzy, roda em CPU, aceita a odometria do EKF, junta câmera e LiDAR no mesmo grafo, gera grade 2D, tem modo de localização num mapa salvo e otimização robusta.</td></tr>
 </table></div>
 </div>
@@ -710,13 +713,175 @@ ou seja, se uma pose deslocada explica o que ele vê 25 pontos percentuais melho
 </section>
 
 <!-- ================================================================ -->
+<section id="gnss">
+<h2>6. Localização global por satélite: GNSS RTK</h2>
+<p>O GNSS (<i>Global Navigation Satellite System</i>: GPS, Galileo, GLONASS, BeiDou) dá a posição no mundo, em latitude e longitude, sem acumular erro. Pelo código dos satélites sozinho erra 1 a 3 m. O <b>RTK</b> (<i>Real-Time Kinematic</i>) usa também a <b>fase da portadora</b> e as correções de uma estação base fixa (perto, ou por uma rede NTRIP na internet): a diferença entre base e robô cancela os erros comuns (atmosfera, relógios, órbitas) e sobra a ambiguidade, o número inteiro de comprimentos de onda (~19 cm) entre o satélite e a antena. Com as ambiguidades resolvidas como inteiros, a solução é <b>fixa</b> e erra ~1 cm; resolvidas só como números reais, é <b>flutuante</b> e erra decímetros. É o padrão da robótica agrícola em campo aberto. O preço é a base ou a assinatura NTRIP, e a solução cai quando a copa das árvores tapa o céu, justamente onde o VSLAM continua valendo.</p>
+<p>No projeto o GNSS RTK é um dos sensores principais, ligado por padrão na plantação e no olival (<code>gps:=true</code>). A antena fica no ponto mais alto do robô, 0,88 m acima do <code>base_link</code>. A localização no mapa tem três modos (seção 6.5): só VSLAM (o padrão, com o GNSS gravado ao lado para comparar), só GNSS (<code>vslam:=false</code>) e os dois juntos (<code>gps_fusion:=true</code>).</p>
+
+<pre>
+/gps/fix (driver, 5 Hz) ─► gnss_localizer ─► /gps/odometry (x, y no map) ─┐
+/odom (EKF local) ─────────► gnss_localizer ─► /gps/yaw (yaw do odom) ─────┼─► ekf_gps_node ─► /odometry/gps
+/wheel/odom (rodas) ───────────────────────────────────────────────────────┘
+só GNSS:      gnss_localizer publica map → odom (no lugar do RTAB-Map)
+GNSS + VSLAM: RTAB-Map publica map_vslam → odom; gnss_localizer publica map → map_vslam
+</pre>
+
+<h3 id="gnss-receptor">6.1 O receptor simulado: estados da solução e erro</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-gnss-modelo">6.1 Os números do receptor simulado</a> · <a href="codigo.html#cod-gnss-estados">6.3 A máquina de estados e o erro Gauss-Markov</a> · <a href="codigo.html#cod-gnss-driver">6.4 O driver publica o /gps/fix</a></p>
+<div class="meta-no"><span><b>Pacote:</b> agrobot_webots</span><span><b>Arquivos:</b> <code>gnss_model.py</code>, <code>agrobot_driver.py</code>, <code>geodesy.py</code></span><span><b>Sai:</b> <code>/gps/fix</code> (NavSatFix, 5 Hz), <code>/gps/rtk_state</code></span></div>
+<p><b>O problema:</b> o GPS do Webots é perfeito (dá a posição verdadeira da antena em latitude e longitude) e não sabe o que há entre a antena e o céu. O receptor simulado soma o erro do estado da solução, modelado num u-blox ZED-F9P (receptor de baixo custo de dupla frequência: RTK 0,01 m + 1 ppm CEP, convergência em menos de 10 s, autônomo 1,5 m CEP).</p>
+<div class="tabela"><table>
+<tr><th>Estado</th><th>Quando</th><th>Erro por eixo (1σ)</th><th class="num">σ declarado</th></tr>
+<tr><td><code>fixo</code></td><td>≥ 14 satélites travados (para refixar, ≥ 18 por 3 s + um tempo sorteado)</td><td>7 mm Gauss-Markov (τ 60 s) + 5 mm branco</td><td class="num">1,5 cm</td></tr>
+<tr><td><code>flutuante</code></td><td>perdeu o fixo, ≥ 6 visíveis</td><td>0,35 m Gauss-Markov (τ 30 s) + 5 cm</td><td class="num">0,5 m</td></tr>
+<tr><td><code>autonomo</code></td><td>4 ou 5 visíveis</td><td>1,0 m Gauss-Markov (τ 60 s) + 0,3 m</td><td class="num">1,5 m</td></tr>
+<tr><td><code>sem_sinal</code></td><td>menos de 4 visíveis</td><td>sem posição (<code>STATUS_NO_FIX</code>)</td><td class="num"></td></tr>
+</table></div>
+<p><b>O erro de cada estado</b> é um processo de Gauss-Markov de primeira ordem mais um ruído branco, por eixo:</p>
+\[ b_k = \varphi\, b_{k-1} + \sqrt{1-\varphi^2}\;\sigma\, w_k, \qquad \varphi = e^{-\Delta t/\tau}, \qquad e_k = b_k + \sigma_b\, v_k , \]
+<p>com \(w_k, v_k \sim \mathcal N(0,1)\). O \(b\) vaga devagar, com desvio estacionário \(\sigma\) e correlação \(\tau\): é assim o erro de um receptor real, que muda em dezenas de segundos (multicaminho, geometria). Os três processos correm o tempo todo, então trocar de estado não cria um salto além da diferença de exatidão. O vertical é 1,8 vez o horizontal. O erro entra em metros pela mesma projeção UTM que o Webots usa (<code>geodesy.offset</code>), sem distorcer a escala. A covariância publicada é a "declarada" pelo receptor, um pouco acima do erro simulado, como os drivers reais fazem; é ela que o EKF usa como peso.</p>
+<div class="caixa porque"><span class="rot">Por que Gauss-Markov e não ruído branco</span>
+<p>Um erro branco de 0,35 m a 5 Hz seria quase todo apagado pelo EKF (a média de 50 medidas em 10 s erra 5 cm), e o flutuante pareceria muito melhor do que é. O erro real é correlacionado: o EKF não consegue tirá-lo pela média, e o robô segue o erro por dezenas de segundos. O mesmo vale para o fixo: os 7 mm de \(b\) não somem com a média.</p>
+</div>
+
+<h3 id="gnss-copas">6.2 Satélites e copas: quando o RTK cai</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-gnss-copas">6.2 Satélites atrás das copas: raio contra elipsoide</a> · <a href="codigo.html#cod-gnss-estados">6.3 A máquina de estados e o erro Gauss-Markov</a></p>
+<p><b>Constelação virtual.</b> 28 satélites parados no céu durante a rodada, sorteados pela semente acima de 10° de elevação, com \(\sin(\text{elevação})\) uniforme (espalhados por igual no céu, como um receptor de quatro constelações vê de 25 a 35).</p>
+<p><b>Linha de visada pela copa.</b> As copas das oliveiras são elipsoides lidos do mundo pelo Supervisor (raio da copa na horizontal, do alto do tronco ao topo na vertical). Para a antena \(a\), a direção unitária \(d\) de um satélite e uma copa de centro \(c\) e raios \((r_h, r_h, r_v)\), a mudança de escala \(q = (a - c)/r\), \(u = d/r\) transforma a copa na esfera unitária, e a reta \(q + t\,u\) a cruza onde</p>
+\[ \|u\|^2\, t^2 + 2\,(u\cdot q)\, t + \|q\|^2 - 1 = 0 . \]
+<p>As raízes \(t_1 \le t_2\) (só o trecho à frente da antena, \(t \gt 0\)) dão os metros de copa atravessados, \(t_2 - t_1\), somados para todas as copas a menos de 40 m. O satélite está <b>bloqueado</b> se a linha atravessa 0,3 m ou mais de copa: a borda da copa é rala e um raio que só raspa nela ainda chega.</p>
+<p><b>Máquina de estados.</b> Um satélite que reaparece só volta a contar depois de 2 s visível (a fase da portadora precisa ser readquirida): esses são os "travados". O fixo se mantém com 14 ou mais travados (metade do céu); ao perder, o receptor vai a flutuante e só refixa depois de \(3 + \text{Exp}(5)\) s seguidos com 18 ou mais. Abaixo de 6 visíveis vira autônomo; abaixo de 4, sem sinal.</p>
+<div class="caixa cuidado"><span class="rot">Os limiares são escolhas</span>
+<p>O mínimo teórico do RTK são 5 satélites, mas um receptor de baixo custo só fixa com muitos sinais bons; perto da folhagem os que sobram chegam atenuados e com multicaminho. Os limiares 14 e 18 (metade e dois terços do céu) são o indicador desse efeito, escolhidos e não medidos num receptor. Simplificações a citar: satélites parados (andam ~0,5° por minuto), copa como elipsoide sólido, sem multicaminho de troncos e chão, sem fixo com a ambiguidade errada, sem latência e sem perda da correção da base. O milho da plantação não obstrui (a antena fica acima dele na maior parte do céu).</p>
+</div>
+<div class="caixa projeto"><span class="rot">No projeto</span>
+<p>O <code>scripts/mapa_gnss.py</code> conta os satélites numa grade de 0,5 m sobre o olival: no meio das entrelinhas a antena vê ~25 dos 28 e o fixo se mantém em 100% dos pontos; na borda da copa, ~22 e 99%; embaixo da copa, ~13 e só 44%. As rotas dos casos 4 e 5 passam a mais de 1,8 m dos troncos, então nelas o RTK ficou fixo o tempo todo. Num percurso por baixo de uma oliveira o RTK caiu para flutuante com 13 satélites por 5,9 m, com erro mediano de 46 cm na medida (máximo de 74 cm) e de 24 cm no EKF global (as rodas seguram), e refixou ao sair. No fixo, o erro mediano foi de 1,8 cm (p95 de 3,5 cm).</p>
+</div>
+
+<h3 id="no-gnss">6.3 gnss_localizer: da latitude e longitude ao map</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-gnss-kabsch">6.5 Ajuste rígido 2D com âncora (Kabsch)</a> · <a href="codigo.html#cod-gnss-alinha">6.6 O alinhamento nos primeiros 8 m</a> · <a href="codigo.html#cod-gnss-braco">6.7 Braço de alavanca e a posição no map</a> · <a href="codigo.html#cod-gnss-yaw">6.8 O yaw do odom repassado ao EKF global</a></p>
+<div class="meta-no"><span><b>Pacote:</b> agrobot_webots</span><span><b>Arquivo:</b> <code>gnss_localizer.py</code></span><span><b>Entra:</b> <code>/gps/fix</code>, <code>/imu/data</code>, <code>/odom</code>, <code>/odometry/gps</code></span><span><b>Sai:</b> <code>/gps/odometry</code>, <code>/gps/yaw</code>, TF conforme o modo</span></div>
+<p><b>O problema:</b> o GNSS dá latitude e longitude; o Nav2 precisa de x, y no <code>map</code>, que nasce na pose de partida do robô. Falta saber onde fica a partida no mundo e para onde o robô apontava. O <code>navsat_transform_node</code> do robot_localization faz isso com o rumo de uma bússola ou de duas antenas, e o robô não tem nenhum dos dois. O <code>gnss_localizer</code> faz o mesmo papel, tirando o rumo do próprio trajeto.</p>
+
+<h4>a) UTM: um plano em metros</h4>
+<p>A latitude e a longitude vão para a projeção UTM (Mercator transversa, séries de Krüger, fuso 29 nos dois mundos): leste e norte em metros, com o primeiro fixo como origem (o <i>datum</i>, para trabalhar com números pequenos). O Webots projeta o mundo pela mesma UTM a partir do <code>gpsReference</code> de cada mundo, então no simulador um metro no mundo é exatamente um metro em UTM e não há fator de escala a corrigir.</p>
+
+<h4>b) Alinhamento pelo trajeto: Kabsch com âncora</h4>
+<p>Os fixos com RTK (σ declarado ≤ 5 cm) são pareados com a pose do robô no frame de referência no mesmo carimbo: o <code>odom</code>, que também nasce na partida, ou o <code>map_vslam</code> na fusão. Quando o robô já andou 8 m, a rotação \(\theta\) que leva a trajetória em UTM \(\{g_i\}\) para a trajetória no frame de referência \(\{p_i\}\) sai do ajuste rígido 2D de mínimos quadrados (Kabsch, 1976; Umeyama, 1991), que em 2D tem forma fechada:</p>
+\[ \theta = \operatorname{atan2}\Big(\sum_i a_{x}b_{y} - a_{y}b_{x},\ \sum_i a_{x}b_{x} + a_{y}b_{y}\Big), \qquad a = g_i - g_0,\quad b = p_i - p_0 . \]
+<p>A diferença para o Kabsch comum é a <b>âncora</b>: os vetores partem do ponto da partida (a média dos fixos com o robô a menos de 5 cm do primeiro ponto), e não dos centroides. Assim a translação fica presa onde o <code>map</code> nasce, e um erro de escala da odometria (raio do pneu) entra só um pouco na rotação, sem deslocar a origem. O resíduo RMS do ajuste é conferido: acima de 0,25 m (fixo errado, par trocado) o alinhamento é recusado e recomeça. Foi de 1 a 2 cm no olival (rodas calibradas) e de ~10 cm na plantação, onde o erro de escala das rodas entra. O ajuste roda duas vezes: a primeira sem o braço de alavanca (o rumo em UTM ainda não é conhecido), a segunda com o braço calculado com o rumo da primeira.</p>
+
+<h4>c) Braço de alavanca com a inclinação</h4>
+<p>A antena está a \(\ell = (0, 0, 0{,}88)\) m do <code>base_link</code>. Numa encosta, ela sai de cima do <code>base_link</code>:</p>
+\[ p_{base} = p_{antena} - R_z(\psi)\,R_y(\theta_p)\,R_x(\phi)\,\ell , \]
+<p>com roll \(\phi\) e pitch \(\theta_p\) da IMU e o yaw \(\psi\) do <code>odom</code>. Numa encosta de 5% (2,9°) a antena fica 4,4 cm ao lado do <code>base_link</code>, mais que o erro do RTK fixo; sem essa correção, o GNSS "veria" o robô encosta abaixo do lugar real.</p>
+
+<h4>d) O yaw do map é o yaw do odom</h4>
+<p>Sem bússola, o GNSS de uma antena só mede posição. Para o yaw do <code>map</code> foram testadas três fontes:</p>
+<ul>
+<li><b>Giroscópio no EKF global:</b> o viés dele deriva o yaw, 12° em 10 min no olival. O robô rodava em volta do waypoint sem chegar.</li>
+<li><b>Rumo pelo trajeto do GNSS</b> (a direção do movimento): na encosta o robô escorrega de lado, e o rumo do trajeto fica 1 a 2° longe do yaw.</li>
+<li><b>Yaw do EKF local</b> (giroscópio corrigido pelas fileiras, ~0,5° da verdade no olival): é o melhor disponível. Como o <code>map</code> nasce no <code>odom</code>, a rotação entre os dois é zero e o yaw do <code>odom</code> vale direto no <code>map</code>.</li>
+</ul>
+<p>O <code>gnss_localizer</code> repassa cada mensagem do <code>/odom</code> em <code>/gps/yaw</code>, no frame <code>map</code> e com o mesmo carimbo, com σ de 0,2°: o GNSS corrige só a posição. Repassar cada mensagem, e não ler o TF na hora do fixo, importa. Um yaw atrasado 30 ms, girando no lugar a 1 rad/s, girava o <code>map</code> ~2°, e o waypoint a 11 m da partida pulava ~0,4 m.</p>
+<div class="caixa porque"><span class="rot">Por que um nó próprio e não o navsat_transform</span>
+<p>O <code>navsat_transform_node</code> precisa do rumo absoluto do robô (em relação ao leste) no início para girar o UTM para o <code>map</code>. Ele espera um magnetômetro ou duas antenas. O magnetômetro sofre com motores, cercas e implementos no campo, e duas antenas custam o dobro e precisam de uma base larga no robô. Com uma antena, o rumo inicial só pode sair do trajeto, que é o que o alinhamento faz; o resto (UTM, braço de alavanca, covariância girada) é o que o <code>navsat_transform</code> também faz.</p>
+</div>
+<p><b>A consequência a dizer na defesa:</b> o erro de rumo do alinhamento (0,2 a 0,8°, o trajeto do <code>odom</code> nos primeiros 8 m) gira o <code>map</code> do GNSS a missão toda. A 70 m da partida, 0,33° viram ~0,4 m. Não é erro da posição do RTK, que segue de centímetros: é a convenção de um <code>map</code> que nasce na pose de partida, cujo rumo só a odometria conhece (seção 6.7).</p>
+<details class="banca"><summary>Por que não refazer o alinhamento com um trajeto mais longo?</summary>
+<p>Porque o rumo do <code>odom</code> ao longo de um trajeto longo também deriva e escorrega na encosta: casar 70 m de GNSS com 70 m de <code>odom</code> mistura o rumo inicial com a deriva. O rumo que importa é o da partida, onde o <code>map</code> nasce. Duas antenas (rumo de ~0,1°) ou waypoints dados em latitude e longitude (sem passar pelo <code>map</code> da partida) tirariam esse termo.</p>
+</details>
+
+<h3 id="no-ekfgps">6.4 ekf_gps_node: o EKF global</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-gnss-ekf">6.9 ekf_gps_node: o EKF global</a></p>
+<div class="meta-no"><span><b>Pacote:</b> robot_localization</span><span><b>Config:</b> <code>config/ekf_gps.yaml</code></span><span><b>Ritmo:</b> 30 Hz</span><span><b>Sai:</b> <code>/odometry/gps</code> (sem TF)</span></div>
+<p>É a segunda instância do mesmo EKF da seção 3, no padrão de dois filtros do robot_localization (Moore e Stouch, 2014): o local (<code>world_frame: odom</code>) só com medidas contínuas, e o global (<code>world_frame: map</code>) com as medidas de posição. O global junta:</p>
+<ul>
+<li>\(v_x, v_y\) das rodas, do mesmo tópico do EKF local (depois da checagem de patinagem e da correção da encosta);</li>
+<li>x, y do GNSS (<code>/gps/odometry</code>), com a covariância declarada pelo receptor girada para o <code>map</code>: com o fixo (σ 1,5 cm) a posição segue o GNSS; com o flutuante (σ 0,5 m) as rodas pesam mais;</li>
+<li>o yaw do <code>odom</code> (<code>/gps/yaw</code>, σ 0,2°).</li>
+</ul>
+<p>O giroscópio fica de fora de propósito: com ele e σ de 1° no yaw repassado, o <code>map → odom</code> balançava ~2° a cada giro no lugar (rodas e giroscópio discordam no giro do skid-steer) e o robô não fechava os waypoints. Sem ele, o yaw do <code>map</code> é o do <code>odom</code> e o <code>map → odom</code> só translada. O EKF global nunca publica TF (<code>publish_tf: false</code>): quem publica é o <code>gnss_localizer</code>, conforme o modo.</p>
+
+<h3 id="gnss-modos">6.5 Os três modos: quem publica o map</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-gnss-modos">6.10 O launch escolhe o modo</a> · <a href="codigo.html#cod-gnss-dono">6.11 Só GNSS: map → odom só de translação</a> · <a href="codigo.html#cod-gnss-fusao">6.12 GNSS + VSLAM: filtro de Kalman do deslocamento entre os mapas</a></p>
+<p>Cada transformação tem um dono só (seção 1.1). O parâmetro <code>mode</code> do <code>gnss_localizer</code>, escolhido pelo launch, define quem é o dono do <code>map</code>:</p>
+<div class="tabela"><table>
+<tr><th>Modo</th><th>Argumentos</th><th>Árvore de frames</th><th>O GNSS faz</th></tr>
+<tr><td>Só VSLAM (padrão)</td><td>nenhum</td><td><code>map → odom</code> (RTAB-Map)</td><td>roda ao lado e é gravado nos CSVs; não mexe no robô</td></tr>
+<tr><td>Só GNSS</td><td><code>vslam:=false</code></td><td><code>map → odom</code> (<code>gnss_localizer</code>)</td><td>é a localização global</td></tr>
+<tr><td>GNSS + VSLAM</td><td><code>gps_fusion:=true</code></td><td><code>map → map_vslam</code> (<code>gnss_localizer</code>) <code>→ odom</code> (RTAB-Map)</td><td>tira a deriva do mapa do VSLAM</td></tr>
+</table></div>
+
+<h4>a) Só GNSS: map → odom só de translação</h4>
+<p>Como o yaw do <code>map</code> é o do <code>odom</code>, a transformação entre os dois é só uma translação:</p>
+\[ t^{map}_{odom} = p^{map}_{EKF\,global}(t) - p^{odom}(t) , \]
+<p>com a posição do <code>/odom</code> interpolada no carimbo do <code>/odometry/gps</code>. O <code>map → odom</code> que o próprio robot_localization publicaria balançava ~0,5° a cada giro no lugar (o yaw do EKF e o TF do <code>odom</code> em instantes um pouco diferentes). Com o <code>odom</code> a 20 m ou mais da origem, isso movia ~0,2 m o waypoint que o Nav2 transforma, e o robô passava do ponto e ficava girando.</p>
+
+<h4>b) GNSS + VSLAM: um filtro de Kalman do deslocamento</h4>
+<p>O RTAB-Map continua fazendo tudo o que faz (grafo, fechamentos de laço, grade), mas publica o mapa dele num frame próprio, <code>map_vslam</code>. O <code>gnss_localizer</code> publica \(d = t^{map}_{map\_vslam}\), uma translação que tira a deriva do VSLAM. O deslocamento é estimado por um filtro de Kalman de dois estados (x e y, independentes), com a deriva do VSLAM como passeio aleatório:</p>
+\[ \text{previsão: } P \leftarrow P + q\,\Delta t, \quad q = (0{,}025\ \text{m}/\sqrt{\text{s}})^2 ; \qquad
+\text{atualização: } K = \frac{P}{P + R},\quad d \leftarrow d + K\,(z - d),\quad P \leftarrow (1-K)\,P . \]
+<p>A medida é \(z = p^{map}_{GNSS}(t) - p^{map\_vslam}(t)\): a posição do GNSS (alinhada e sem o braço) menos a do VSLAM no mesmo carimbo, e \(R\) é a variância declarada pelo receptor. O \(q\) vem da deriva medida do VSLAM no olival (~0,5 m em 8 min). Com fixos a 5 Hz:</p>
+<ul>
+<li><b>RTK fixo</b> (\(R = 0{,}015^2\)): em regime \(K \approx 0{,}5\) por fixo e \(\sigma_d \approx 1{,}1\) cm. O mapa segue o GNSS em menos de um segundo.</li>
+<li><b>Flutuante</b> (\(R = 0{,}5^2\)): logo depois de perder o fixo, \(P\) é pequeno e \(K \approx 0{,}001\), então o mapa quase não se mexe. Se o flutuante durar, \(P\) cresce e, em uns 10 s, \(K \approx 0{,}02\) por fixo: o mapa passa a seguir o GNSS com constante de tempo de ~10 s (\(\sigma_d \approx 7\) cm). Num trecho curto sob a copa, o mapa fica no VSLAM; num trecho longo, o erro do flutuante (0,35 m, τ 30 s) entra atenuado.</li>
+<li><b>Sem sinal:</b> nenhuma atualização, o deslocamento fica parado e o VSLAM segue sozinho.</li>
+</ul>
+<p>Na fusão, o alinhamento da seção 6.3 é feito contra o trajeto no <code>map_vslam</code>, e não no <code>odom</code>. O rumo continua o do VSLAM: o GNSS de uma antena não dá rumo melhor.</p>
+<div class="caixa porque"><span class="rot">Por que um filtro à parte e não o GNSS dentro do RTAB-Map</span>
+<p>O RTAB-Map aceita GPS como prior no grafo, mas aí o GNSS entraria só a cada nó (1 Hz) e mexeria na otimização inteira, inclusive na grade. Separar em <code>map → map_vslam</code> deixa o VSLAM intacto (o mapa, os fechamentos e a pose só do VSLAM continuam medíveis na mesma rodada) e põe o GNSS como uma correção que se lê e se explica: uma translação com a sua incerteza. É o mesmo raciocínio dos dois níveis da REP-105, um nível acima.</p>
+</div>
+
+<h4>c) O TF no futuro</h4>
+<p>Nos modos só GNSS e fusão, o TF sai a 20 Hz carimbado 0,1 s à frente do relógio, como o RTAB-Map faz com o <code>map → odom</code> dele. Sem isso, o Nav2 e o costmap pediam o TF num instante um pouco mais novo que o último publicado e esperavam ou extrapolavam. Como a transformação é uma translação que muda devagar, carimbar à frente não introduz erro visível.</p>
+
+<h3 id="gnss-chegada">6.6 Navegar com o GNSS: a chegada nos waypoints</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-gnss-chegada">6.13 A chegada nos waypoints com o GNSS no map</a></p>
+<p><b>O problema:</b> no olival, ao girar no lugar na encosta, o robô escorrega 0,1 a 0,3 m de verdade. O GNSS mostra esse escorregamento (o VSLAM sozinho e as rodas quase não). O Regulated Pure Pursuit (seção 7.3), já dentro da tolerância, gira para o rumo do waypoint; no meio do giro o robô escorrega para fora dos 0,15 m, e o controlador volta a mirar o ponto em vez do rumo. Gira de novo, escorrega de novo, e o progress checker aborta a cada 15 s sem o waypoint fechar.</p>
+<p><b>A solução</b>, só nos modos em que o GNSS corrige o <code>map</code> (só GNSS e fusão): tolerância de chegada de 0,3 m e qualquer rumo (<code>xy_goal_tolerance</code> e <code>yaw_goal_tolerance</code> do <code>navigation.launch.py</code>, escolhidos pelo <code>simulation.launch.py</code>). Só 0,3 m não bastou: na cabeceira, um giro de ~110° escorregou 0,3 m. Sem exigir o rumo, o waypoint fecha ao chegar e o giro fica para o começo do trecho seguinte, onde o escorregamento não atrapalha. Na missão o rumo no waypoint não importa: as fotos saem pela distância. O modo só VSLAM continua com 0,15 m e 0,3 rad.</p>
+<details class="banca"><summary>Afrouxar a tolerância não é "ajustar para o teste"?</summary>
+<p>Não muda a medida da localização: o ATE compara a pose estimada com a verdadeira ao longo de todo o percurso, independente da tolerância. Muda só quando o Nav2 dá o waypoint por feito. O motivo é físico e foi diagnosticado antes (o robô escorrega ao girar na encosta), e o problema aparece justamente porque a localização com GNSS é melhor: ela vê o escorregamento. Com o VSLAM sozinho, o provável é que a correção chegue em saltos e o escorregamento fique dentro da tolerância até lá. A comparação de "atingidos" entre os modos deve citar essa diferença.</p>
+</details>
+
+<h3 id="gnss-resultados">6.7 Resultados: os três modos lado a lado</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-gnss-chegada">6.13 A chegada nos waypoints com o GNSS no map</a></p>
+<p>Mesma missão em cada modo, ruído realista, uma rodada por semente (2026-12-10 e 11): caso 2 na plantação (~26 m, sementes 101 a 103) e caso 4 no olival (~160 m, sementes 101 e 202). ATE sem alinhar as trajetórias (seção 9.5); <b>alinhado</b> = depois de tirar a melhor rotação e translação (como o <code>evo --align</code>).</p>
+<div class="tabela"><table>
+<tr><th>Caso</th><th>Modo</th><th class="num">Atingidos</th><th class="num">ATE (m)</th><th class="num">Erro máx. (m)</th><th class="num">ATE alinhado (m)</th></tr>
+<tr><td>Caso 2, plantação</td><td>só VSLAM</td><td class="num">5, 5, 1 de 5</td><td class="num">0,14 / 0,09 / 0,20</td><td class="num">0,27 / 0,21 / 0,30</td><td class="num">0,10 / 0,06 / 0,09</td></tr>
+<tr><td></td><td>só GNSS</td><td class="num">5, 5, 5 de 5</td><td class="num">0,06 / 0,10 / 0,07</td><td class="num">0,17 / 0,17 / 0,11</td><td class="num">0,05 / 0,06 / 0,03</td></tr>
+<tr><td></td><td>GNSS + VSLAM</td><td class="num">5, 5, 5 de 5</td><td class="num">0,06 / 0,07 / 0,07</td><td class="num">0,14 / 0,14 / 0,12</td><td class="num">0,04 / 0,05 / 0,03</td></tr>
+<tr><td>Caso 4, olival</td><td>só VSLAM</td><td class="num">15, 15 de 15</td><td class="num">0,52 / 0,63</td><td class="num">0,92 / 1,63</td><td class="num">0,16 / 0,29</td></tr>
+<tr><td></td><td>só GNSS</td><td class="num">15, 15 de 15</td><td class="num">0,23 / 0,23</td><td class="num">0,41 / 0,44</td><td class="num">0,02 / 0,04</td></tr>
+<tr><td></td><td>GNSS + VSLAM</td><td class="num">15, 15 de 15</td><td class="num">0,24 / 0,18</td><td class="num">0,43 / 0,38</td><td class="num">0,02 / 0,03</td></tr>
+</table></div>
+<h4>Como contar a história</h4>
+<ol>
+<li><b>Com o GNSS, o erro cai à metade ou menos</b> nos dois mundos, e não cresce com a distância. Na fusão, a pose só do VSLAM da mesma rodada ficou em 0,10 a 0,14 m na plantação e em 1,39 e 1,70 m (máximo de 2,59 e 3,12 m) no olival: é a deriva que o GNSS tirou.</li>
+<li><b>O que sobra com o GNSS é o rumo do <code>map</code></b>, não a posição: no olival, 0,29 a 0,34° em todas as rodadas com GNSS (provavelmente o escorregamento lateral na encosta nos primeiros 8 m). Tirando essa rotação, sobram 2 a 6 cm, o erro do RTK fixo.</li>
+<li><b>Só GNSS e GNSS + VSLAM empatam</b> porque o RTK ficou fixo o tempo todo (as rotas não passam sob as copas). A fusão só faz diferença onde o RTK cai, e é para isso que ela existe: sob a copa, o mapa segue o VSLAM em vez do flutuante.</li>
+<li><b>Só VSLAM, semente 103 da plantação:</b> o robô parou no waypoint 1 virado para a fileira, com o controlador vendo colisão à frente. Foi uma parada da navegação, não da localização (ATE de 0,20 m).</li>
+</ol>
+<details class="banca"><summary>Se o GNSS é melhor, por que o VSLAM continua sendo a localização oficial?</summary>
+<p>Porque o GNSS só é melhor com o céu aberto e com infraestrutura: precisa de uma base ou de NTRIP (custo e cobertura de internet no campo), e sob copas fechadas o RTK cai para flutuante (decímetros) ou some. O VSLAM não depende de nada fora do robô e ainda dá o mapa usado para conferir os waypoints e para o operador. Nesses testes as rotas ficaram longe das copas; num pomar mais fechado, ou em manobras junto das árvores, o GNSS sozinho piora e a fusão é a que segura.</p>
+</details>
+<details class="banca"><summary>Por que o ATE do GNSS no olival é 0,23 m, se o RTK erra 2 cm?</summary>
+<p>Porque o ATE é medido no frame da partida, e o rumo desse frame no GNSS vem da odometria dos primeiros 8 m. Um <code>map</code> girado 0,33° põe o robô ~0,4 m ao lado no fundo da entrelinha, a 70 m da partida, mesmo com a posição de centímetros. O ATE alinhado (que tira essa rotação) mostra os 2 a 4 cm. No campo, com waypoints dados em latitude e longitude, esse termo não existiria.</p>
+</details>
+<details class="banca"><summary>Por que RTK e não um GNSS comum?</summary>
+<p>Um GNSS sem correção erra 1 a 3 m: maior que a entrelinha da plantação (1,8 m). Só o RTK fixo (~1 cm) é exato o bastante para navegar entre fileiras. Receptores RTK de dupla frequência, como o ZED-F9P usado de referência, custam hoje algumas centenas de euros.</p>
+</details>
+</section>
+
+<!-- ================================================================ -->
 <section id="nav2">
-<h2>6. Navegação: Nav2</h2>
+<h2>7. Navegação: Nav2</h2>
 <p>O Nav2 (Macenski et al., 2020) é um conjunto de servidores com ciclo de vida gerenciado (<code>lifecycle_manager</code>: cada nó passa de não configurado a inativo a ativo, na ordem, e para tudo se um falhar). Usamos um launch próprio (<code>navigation.launch.py</code>), porque o <code>nav2_bringup</code> do Jazzy sobe o <code>docking_server</code>, que falha sem plugins e derruba o ciclo de vida. Configuração em <code>config/nav2_params.yaml</code>.</p>
 <p>Com <code>vslam:=true</code>, o <code>bt_navigator</code>, o planejador e o costmap global ficam em <code>map</code>; o controlador e o costmap local ficam sempre em <code>odom</code> (REP-105).</p>
 
-<h3 id="costmaps">6.1 Costmaps: camada de obstáculos e inflação</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-costmap">6.1 Costmaps: o /scan, a pegada e a inflação</a></p>
+<h3 id="costmaps">7.1 Costmaps: camada de obstáculos e inflação</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-costmap">7.1 Costmaps: o /scan, a pegada e a inflação</a></p>
 <div class="meta-no"><span><b>Pacote:</b> nav2_costmap_2d</span><span><b>Local:</b> 4 × 4 m, <code>odom</code>, 5 Hz</span><span><b>Global:</b> 24 × 24 m, <code>map</code>, 1 Hz</span><span><b>Resolução:</b> 5 cm</span></div>
 <p>Uma grade de custos de 0 a 254 (254 letal, 253 inscrito, 255 desconhecido), em janela móvel centrada no robô (<code>rolling_window</code>), montada por camadas:</p>
 <p><b>Camada de obstáculos.</b> Para cada raio do <code>/scan</code>: <i>marcação</i> da célula do retorno como letal (até 5 m) e <i>limpeza</i> das células ao longo do raio até ele (traçado de raios, até 6 m). Com <code>inf_is_valid: true</code>, um raio sem retorno (+inf) também limpa até 6 m. Sem isso, em lugar aberto (olival) quase tudo ficava desconhecido, o caminho serpenteava entre as fatias livres e o escorregamento nas curvas levava o EKF a ~1 m de erro em 50 m. <code>min_obstacle_height: -1.0</code> porque o LiDAR fica abaixo do <code>base_link</code>.</p>
@@ -739,7 +904,7 @@ ou seja, se uma pose deslocada explica o que ele vê 25 pontos percentuais melho
 </svg>
 <figcaption>Custo de inflação com os nossos parâmetros. A faixa de custo decrescente é estreita (0,56 a 0,70 m): o robô pode passar perto das fileiras, como precisa numa entrelinha de 1,8 m.</figcaption>
 </figure>
-<p>Conta da entrelinha: com as fileiras a ±0,9 m do meio da entrelinha, o centro do robô só fica fora do custo inscrito se \(|y| \le 0{,}9 - 0{,}56 = 0{,}34\) m: um corredor de ~0,68 m, menos a largura das folhas. É estreito, e explica o "para e arranca" do controlador nas entrelinhas (seção 6.3).</p>
+<p>Conta da entrelinha: com as fileiras a ±0,9 m do meio da entrelinha, o centro do robô só fica fora do custo inscrito se \(|y| \le 0{,}9 - 0{,}56 = 0{,}34\) m: um corredor de ~0,68 m, menos a largura das folhas. É estreito, e explica o "para e arranca" do controlador nas entrelinhas (seção 7.3).</p>
 <p><b>Sem camada estática.</b> O Nav2 não usa o mapa do RTAB-Map como camada: os costmaps são só o LiDAR em tempo real, e o VSLAM entra pelo frame <code>map</code>. Assim o robô navega já durante o mapeamento. A janela global de 24 × 24 m limita objetivos a ~12 m do robô, por isso as missões têm pontos a no máximo ~10 a 12 m um do outro.</p>
 <details class="banca"><summary>Por que o raio de inflação é 0,7 m? E se aumentar?</summary>
 <p>Ele tem de ser maior que o raio inscrito (0,56 m) para haver uma faixa de custo que afaste o caminho dos obstáculos, e pequeno o bastante para a entrelinha de 1,8 m continuar transitável. Com as fileiras a 0,9 m do meio, um raio de 0,9 m ou mais deixaria o meio da entrelinha inteiro com custo alto, e um \(k\) menor (decaimento mais lento) empurraria o caminho para o meio com mais força mas encolheria a margem para manobras na cabeceira. É um compromisso entre folga e caber.</p>
@@ -751,8 +916,8 @@ ou seja, se uma pose deslocada explica o que ele vê 25 pontos percentuais melho
 <p>O local só precisa cobrir o que o controlador simula à frente (a cenoura a ~0,6 m e a checagem de colisão de 1 s, ~0,4 m) com folga; pequeno, atualiza rápido (5 Hz). O global tem de conter o caminho até o próximo waypoint: com 12 × 12 m, um objetivo no fim da fileira da plantação (10,5 m) era recusado.</p>
 </details>
 
-<h3 id="no-planner">6.2 planner_server: NavFn (função de navegação por Dijkstra)</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-planner">6.2 Planejador: NavFn</a></p>
+<h3 id="no-planner">7.2 planner_server: NavFn (função de navegação por Dijkstra)</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-planner">7.2 Planejador: NavFn</a></p>
 <div class="meta-no"><span><b>Plugin:</b> <code>nav2_navfn_planner::NavfnPlanner</code></span><span><b>Parâmetros:</b> <code>use_astar: false</code>, <code>allow_unknown: true</code>, <code>tolerance: 0.3</code></span><span><b>Ritmo:</b> replaneja a 1 Hz (pela BT)</span></div>
 <p><b>Algoritmo</b> (Konolige, 2000, "gradient method"): calcula um <b>potencial</b> \(\Phi\) em toda a grade, que é o custo acumulado mínimo até o objetivo, propagado como uma frente de onda (Dijkstra) a partir do objetivo. O custo de atravessar uma célula é um custo neutro mais uma fração do custo do costmap; células letais e inscritas (≥ 253) são intransponíveis, ou seja, o centro do robô não chega a menos de 0,56 m de um obstáculo. A atualização usa uma interpolação dos vizinhos (aproximação da equação eikonal \(|\nabla\Phi| = c\)), o que dá caminhos menos "presos" às 8 direções da grade. O caminho sai por <b>descida do gradiente</b> de \(\Phi\) a partir do robô.</p>
 <ul>
@@ -764,8 +929,8 @@ ou seja, se uma pose deslocada explica o que ele vê 25 pontos percentuais melho
 <p>O robô gira no lugar, então não precisa de um planejador com restrições cinemáticas (Hybrid-A*/Smac): um caminho em grade basta, e quem trata a geometria é o controlador. NavFn é o mais simples e robusto do Nav2. O Smac 2D seria equivalente; o Smac Hybrid serviria a um robô tipo carro (com raio mínimo de curva), que não é o caso.</p>
 </div>
 
-<h3 id="no-controller">6.3 controller_server: Regulated Pure Pursuit</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-rpp">6.3 Controlador: Regulated Pure Pursuit</a></p>
+<h3 id="no-controller">7.3 controller_server: Regulated Pure Pursuit</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-rpp">7.3 Controlador: Regulated Pure Pursuit</a></p>
 <div class="meta-no"><span><b>Plugin:</b> <code>nav2_regulated_pure_pursuit_controller</code></span><span><b>Ritmo:</b> 20 Hz</span><span><b>Frame:</b> <code>odom</code></span></div>
 <h4>Pure pursuit (Coulter, 1992)</h4>
 <figure>
@@ -812,14 +977,14 @@ ou seja, se uma pose deslocada explica o que ele vê 25 pontos percentuais melho
 <p>Menor, o RPP ficaria corrigindo centímetros contra o ruído da pose e o escorregamento do skid-steer, e o progress checker poderia falhar o waypoint. 0,15 m é bem menor que o critério "no alvo" (0,5 m) e que a folga lateral na entrelinha. Note que a tolerância é sobre a pose <i>estimada</i>: o erro real de chegada é ela mais o erro de localização, por isso a métrica "no alvo" usa a pose verdadeira.</p>
 </details>
 
-<h3 id="no-velsm">6.4 velocity_smoother</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-velsm">6.4 bt_navigator, velocity_smoother e waypoint_follower</a></p>
+<h3 id="no-velsm">7.4 velocity_smoother</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-velsm">7.4 bt_navigator, velocity_smoother e waypoint_follower</a></p>
 <p><b>Algoritmo:</b> limitador de taxa em malha aberta, a 20 Hz. A cada ciclo, para cada eixo,</p>
 \[ v_k = \operatorname{clamp}\!\big(v^{cmd},\ v_{k-1} + a_{dec}\Delta t,\ v_{k-1} + a_{acc}\Delta t\big), \quad v \in [-0{,}3;\ 0{,}5]\ \text{m/s},\ \ \omega \in [-1;\ 1]\ \text{rad/s}, \]
 <p>com aceleração de 1,0 m/s² e 2,0 rad/s². <code>OPEN_LOOP</code> usa o último comando como \(v_{k-1}\), não a odometria (que com o escorregamento poderia travar a rampa). Sem comando novo por 1 s, manda zero.</p>
 
-<h3 id="no-bt">6.5 bt_navigator: árvore de comportamento</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-velsm">6.4 bt_navigator, velocity_smoother e waypoint_follower</a></p>
+<h3 id="no-bt">7.5 bt_navigator: árvore de comportamento</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-velsm">7.4 bt_navigator, velocity_smoother e waypoint_follower</a></p>
 <p><b>Algoritmo:</b> uma árvore de comportamento (Colledanchise e Ögren, 2018) é "ticada" a cada 10 ms. Cada nó responde SUCCESS, FAILURE ou RUNNING; nós de controle combinam os filhos (<i>Sequence</i>: todos, em ordem; <i>Fallback</i>: o primeiro que der certo; <i>RecoveryNode</i>: tenta o filho e, se falhar, roda a recuperação e tenta de novo). Usamos a árvore padrão do <code>NavigateToPose</code> (com replanejamento e recuperação):</p>
 <pre>
 RecoveryNode (até 6 tentativas)
@@ -833,23 +998,23 @@ RecoveryNode (até 6 tentativas)
 <p>É o padrão do Nav2, e a vantagem sobre uma máquina de estados é a modularidade: recuperações, replanejamento e condições se compõem sem uma explosão de transições. Mantivemos a árvore padrão porque o que precisou de ajuste foi a percepção e a localização, não a lógica de decisão.</p>
 </div>
 
-<h3 id="no-behavior">6.6 behavior_server: recuperações</h3>
+<h3 id="no-behavior">7.6 behavior_server: recuperações</h3>
 <p><code>Spin</code> (gira no lugar um ângulo), <code>BackUp</code> (ré uma distância curta), <code>DriveOnHeading</code> e <code>Wait</code>. Antes de cada movimento simula 2 s à frente (<code>simulate_ahead_time</code>) e confere a pegada no costmap; giro entre 0,3 e 0,8 rad/s. Os comandos delas também passam pela camada de segurança.</p>
 
-<h3 id="no-wpf">6.7 waypoint_follower</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-velsm">6.4 bt_navigator, velocity_smoother e waypoint_follower</a> · <a href="codigo.html#cod-wp-envio">8.2 Envio ao Nav2 e registro do erro</a></p>
+<h3 id="no-wpf">7.7 waypoint_follower</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-velsm">7.4 bt_navigator, velocity_smoother e waypoint_follower</a> · <a href="codigo.html#cod-wp-envio">9.2 Envio ao Nav2 e registro do erro</a></p>
 <p>Ação <code>FollowWaypoints</code>: manda um <code>NavigateToPose</code> por waypoint, em ordem. Em cada um roda o plugin <code>WaitAtWaypoint</code> (3 s parado: é onde entra a coleta de dados). <code>stop_on_failure: false</code>: um waypoint que falha é pulado e volta em <code>missed_waypoints</code>, em vez de abortar a missão.</p>
 
-<h3 id="smoother">6.8 smoother_server</h3>
+<h3 id="smoother">7.8 smoother_server</h3>
 <p>Carregado com o <code>SimpleSmoother</code> (descida de gradiente que troca fidelidade ao caminho original por suavidade, \(w_d\|y_i - x_i\|^2 + w_s\|y_{i+1} - 2y_i + y_{i-1}\|^2\)), mas a árvore padrão do <code>NavigateToPose</code> não chama a ação de suavização: o caminho do NavFn vai direto ao RPP. Fica disponível para uma árvore própria.</p>
 </section>
 
 <!-- ================================================================ -->
 <section id="seguranca">
-<h2>7. Segurança e comando</h2>
+<h2>8. Segurança e comando</h2>
 
-<h3 id="no-cmlim">7.1 collision_monitor_limit e collision_monitor: zonas que andam com o robô</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-cm-limit">7.1 collision_monitor_limit: lentidão e aproximação</a> · <a href="codigo.html#cod-cm-stop">7.2 collision_monitor: zona de parada que depende da velocidade</a></p>
+<h3 id="no-cmlim">8.1 collision_monitor_limit e collision_monitor: zonas que andam com o robô</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-cm-limit">8.1 collision_monitor_limit: lentidão e aproximação</a> · <a href="codigo.html#cod-cm-stop">8.2 collision_monitor: zona de parada que depende da velocidade</a></p>
 <span id="no-cm"></span>
 <div class="meta-no"><span><b>Pacote:</b> nav2_collision_monitor (dois nós em série)</span><span><b>Config:</b> <code>config/collision_monitor.yaml</code></span><span><b>Cadeia:</b> <code>/cmd_vel_raw → /cmd_vel_limited → /cmd_vel</code></span><span><b>Sensor:</b> <code>/scan</code> cru</span></div>
 <p><b>O problema:</b> pode haver uma pessoa no campo, e o planejamento não é garantia de parada (uma pessoa que entra na frente, o operador conduzindo mal). Esses nós não planejam: só reduzem ou cortam a velocidade pedida quando há pontos do LiDAR de segurança dentro de polígonos no <code>base_link</code>. Uma zona só age com pelo menos 6 pontos dentro (<code>min_points</code>).</p>
@@ -884,26 +1049,26 @@ RecoveryNode (até 6 tentativas)
 <p>Sem scan novo por 1 s (<code>source_timeout</code>), o <code>collision_monitor</code> para o robô. Se o próprio nó cair, nada mais publica <code>/cmd_vel</code>, e o driver para o robô depois de 1 s sem comando. A falha leva ao estado seguro (parado), nunca a andar sem proteção.</p>
 </details>
 
-<h3 id="no-mux">7.2 cmd_vel_mux: prioridade do operador</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-mux">7.3 cmd_vel_mux: o operador tem prioridade</a></p>
+<h3 id="no-mux">8.2 cmd_vel_mux: prioridade do operador</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-mux">8.3 cmd_vel_mux: o operador tem prioridade</a></p>
 <div class="meta-no"><span><b>Pacote:</b> agrobot_webots</span><span><b>Arquivo:</b> <code>cmd_vel_mux.py</code></span><span><b>Sobe com:</b> <code>teleop:=joy|keyboard</code> ou <code>operator:=true</code></span></div>
 <p><b>Algoritmo:</b> multiplexador por prioridade com tempo de validade. Cada fonte guarda o último comando e o instante dele; uma fonte está "fresca" se \(t - t_{ult} \le\) timeout (0,5 s para o operador). A ativa é o operador se fresco, senão o Nav2 se fresco, senão nenhuma (manda um zero e para de publicar). Assim o operador toma o controle no meio de uma missão e o devolve sem cancelá-la. O operador também passa pela camada de segurança.</p>
 
-<h3 id="no-teleop">7.3 Teleoperação (joystick e teclado)</h3>
+<h3 id="no-teleop">8.3 Teleoperação (joystick e teclado)</h3>
 <p><b>Joystick:</b> <code>game_controller_node</code> + <code>teleop_twist_joy</code> com <b>botão de homem-morto</b> (LB/L1: soltou, parou), até 0,3 m/s (modo rápido 0,5). <b>Teclado:</b> funciona como piloto automático (cada tecla muda a velocidade e o robô a mantém), porque a repetição de tecla do terminal dá trancos.</p>
 </section>
 
 <!-- ================================================================ -->
 <section id="missao">
-<h2>8. Missão, checagem dos waypoints e aquisição de dados</h2>
+<h2>9. Missão, checagem dos waypoints e aquisição de dados</h2>
 
-<h3 id="no-mission">8.1 waypoint_mission</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-wp-arquivo">8.1 Um caso de estudo em YAML e o yaw de cada waypoint</a> · <a href="codigo.html#cod-wp-envio">8.2 Envio ao Nav2 e registro do erro</a></p>
+<h3 id="no-mission">9.1 waypoint_mission</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-wp-arquivo">9.1 Um caso de estudo em YAML e o yaw de cada waypoint</a> · <a href="codigo.html#cod-wp-envio">9.2 Envio ao Nav2 e registro do erro</a></p>
 <div class="meta-no"><span><b>Pacote:</b> agrobot_webots</span><span><b>Arquivos:</b> <code>waypoint_mission.py</code>, <code>waypoint_check.py</code>, <code>config/waypoints/*.yaml</code></span></div>
 <p>Lê a lista (coordenadas no frame da partida, que vale para <code>odom</code> e <code>map</code>), completa o yaw que falta (olhando para o próximo ponto; o último, na direção em que chegou), confere cada ponto (8.2), manda a lista inteira ao <code>FollowWaypoints</code> e grava os CSVs (um por waypoint e a trajetória a 5 Hz, com a pose estimada e a verdadeira, que é trazida para o frame da partida por \(p' = R(-\psi_0)(p - p_0)\)). Recusa a missão se o <code>world:</code> ou o <code>map:</code> do arquivo não forem os da sessão: as coordenadas só valem no mapa em que foram marcadas.</p>
 
-<h3 id="wpcheck">8.2 waypoint_check: o robô cabe, gira e chega?</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-wpcheck">8.3 waypoint_check: o robô cabe, gira e chega?</a></p>
+<h3 id="wpcheck">9.2 waypoint_check: o robô cabe, gira e chega?</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-wpcheck">9.3 waypoint_check: o robô cabe, gira e chega?</a></p>
 <p>Antes da missão (e a cada clique ou arrasto na página), cada ponto é conferido na grade <code>/rtabmap/map</code> (ou no costmap global sem VSLAM), com a pegada de 1,2 × 1,12 m mais 5 cm.</p>
 <ol>
 <li><b>Limpeza de ciscos (filtro morfológico):</b> uma célula ocupada com menos de 2 outras ocupadas a até 0,3 m vira livre. Torrões, pedrinhas, galhos (o robô passa por cima) e toques do LiDAR no chão viram células soltas; fileiras (plantas a cada 0,3 m), pedras grandes e troncos têm vizinhas e ficam. Num mapa real, de 95 pontos no meio das entrelinhas passavam 37 olhando ao longo delas; sem os ciscos, 94.</li>
@@ -927,12 +1092,12 @@ Sem caminho: <code>sem_caminho</code>. A direção de chegada é a do caminho no
 <p>A checagem roda antes da missão, para todos os pontos e em qualquer grade (inclusive a de um mapa salvo), sem depender do Nav2 estar ativo nem da janela de 24 m do costmap global. O A* com a mesma regra do NavFn (centro do robô a meia largura dos obstáculos, desconhecido passável) dá a mesma resposta de "existe caminho" e a direção de chegada, que é o que se precisa para conferir o giro.</p>
 </details>
 
-<h3 id="varredura">8.3 Varredura em serpentina (boustrofédon)</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-wp-arquivo">8.1 Um caso de estudo em YAML e o yaw de cada waypoint</a></p>
+<h3 id="varredura">9.3 Varredura em serpentina (boustrofédon)</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-wp-arquivo">9.1 Um caso de estudo em YAML e o yaw de cada waypoint</a></p>
 <p>Na página do operador (<code>web/js/sweep.js</code>): dado um retângulo, gera passadas paralelas às fileiras, separadas pelo espaçamento (1,8 m na plantação, 7 m no olival), alternando o sentido (a decomposição em boustrofédon de Choset, para cobertura de uma célula sem obstáculos). Cada passada ganha pontos a cada 10 m no máximo (o costmap global só aceita objetivos a ~12 m), e cada ponto leva o yaw da própria passada: sem ele, o fim de cada passada teria de girar 90° entre as fileiras, onde o robô não cabe girando. A curva para a passada seguinte fica com o planejador, pela cabeceira. Como a câmera de aquisição olha para a esquerda, cada passada fotografa o lado oposto da anterior.</p>
 
-<h3 id="no-recorder">8.4 data_recorder: fotos georreferenciadas</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-recorder">8.4 data_recorder: a pose de cada foto</a></p>
+<h3 id="no-recorder">9.4 data_recorder: fotos georreferenciadas</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-recorder">9.4 data_recorder: a pose de cada foto</a></p>
 <div class="meta-no"><span><b>Pacote:</b> agrobot_webots</span><span><b>Arquivo:</b> <code>data_recorder.py</code></span><span><b>Câmera:</b> 1280 × 960, 90°, olhando para a esquerda, ~1 foto/s</span></div>
 <p>Para cada imagem, consulta o TF \(T^{map}_{cam}\) (frame óptico da câmera) <b>no carimbo da imagem</b> (espera até 1 s pelo TF daquele instante, porque o <code>map → odom</code> chega atrasado) e grava a foto (PNG sem perdas) com a pose estimada, a verdadeira e o erro. Só grava se a câmera andou 0,3 m desde a última foto. A 0,4 m/s, uma foto a cada ~0,41 m e ~77% de sobreposição; com o robô no meio da entrelinha, cada foto cobre ~1,8 m de fileira a ~1,4 mm por pixel.</p>
 <p><b>Avaliação</b> (<code>scripts/avaliar_aquisicao.py</code>): as plantas são lidas do próprio <code>.wbt</code> e projetadas em cada foto pelo modelo pinhole,</p>
@@ -945,8 +1110,8 @@ Sem caminho: <code>sem_caminho</code>. A direção de chegada é a do caminho no
 <p>A RGB-D do VSLAM olha para a frente e para baixo, em 424 × 240, para localizar; a de aquisição precisa ver a planta inteira de lado, de perto e em alta resolução (1280 × 960, ~1,4 mm por pixel na fileira). Separadas, uma não pesa na outra: a de aquisição fica desligada fora das missões.</p>
 </details>
 
-<h3 id="metricas">8.5 Métricas de avaliação</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-wp-envio">8.2 Envio ao Nav2 e registro do erro</a> · <a href="codigo.html#cod-metricas">8.5 Métricas: ATE, erro máximo e yaw</a></p>
+<h3 id="metricas">9.5 Métricas de avaliação</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-wp-envio">9.2 Envio ao Nav2 e registro do erro</a> · <a href="codigo.html#cod-metricas">9.5 Métricas: ATE, erro máximo e yaw</a></p>
 <ul>
 <li><b>ATE</b> (<i>absolute trajectory error</i>): \(\text{ATE} = \sqrt{\tfrac1N\sum_k \|\hat p_k - p_k\|^2}\) entre a posição estimada (no <code>map</code>) e a verdadeira, a 5 Hz, <b>sem alinhamento</b> (as duas começam no frame da partida). Sem o alinhamento de Horn/Umeyama dos benchmarks, o ATE inclui o erro de rumo inicial, o que é honesto para um robô que navega pela própria estimativa.</li>
 <li><b>Erro máximo</b> e <b>RMSE do yaw</b>.</li>
@@ -957,24 +1122,24 @@ Sem caminho: <code>sem_caminho</code>. A direção de chegada é a do caminho no
 
 <!-- ================================================================ -->
 <section id="operador">
-<h2>9. Interface do operador e visualização</h2>
+<h2>10. Interface do operador e visualização</h2>
 
-<h3 id="no-web">9.1 rosbridge, operator_bridge e operator_web</h3>
+<h3 id="no-web">10.1 rosbridge, operator_bridge e operator_web</h3>
 <p>Página no navegador (porta 8080) que fala com o ROS por <b>rosbridge</b> (porta 9090): um protocolo JSON sobre WebSocket em que a página publica, assina e chama serviços. Mandar grade, scan e imagens cruas em JSON pesaria demais, então o <code>operator_bridge</code> resume: estado a 5 Hz (pose pelo TF no frame global, quem comanda, patinagem, caminho e scan já no frame global), a grade como PNG (compressão sem perdas, ótima para áreas uniformes) e as câmeras em JPEG, assinadas só enquanto a página mostra a prévia (a de aquisição tem 4,9 MB por imagem). Os timers são de relógio de parede, para a página não travar quando a simulação anda mais devagar que o tempo real. O <code>operator_web</code> serve a página e a pasta <code>dados/</code> só para leitura.</p>
 <div class="caixa porque"><span class="rot">Por que web</span>
 <p>O operador só precisa de um navegador, sem ROS no computador dele (o Kauê usa Windows). Foxglove resolveria a visualização, mas não a lógica de missão; um app rqt/PyQt exigiria ROS no PC do operador. Não tem senha: em rede aberta, restringir as portas.</p>
 </div>
 
-<h3 id="no-rviz">9.2 RViz e rtabmap_viz</h3>
+<h3 id="no-rviz">10.2 RViz e rtabmap_viz</h3>
 <p>Só visualização: o RViz desenha TF, grade, costmaps, caminhos, zonas de segurança e as elipses de covariância do EKF (a forma delas é o argumento visual da seção 3.1). Não muda nada no sistema.</p>
 </section>
 
 <!-- ================================================================ -->
 <section id="legado">
-<h2>10. Comparação e legado</h2>
+<h2>11. Comparação e legado</h2>
 
-<h3 id="no-slam">10.1 slam_toolbox (SLAM por LiDAR 2D, só comparação)</h3>
-<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-olival">9.2 olive_grove</a></p>
+<h3 id="no-slam">11.1 slam_toolbox (SLAM por LiDAR 2D, só comparação)</h3>
+<p class="ver-codigo"><span>Código comentado</span> <a href="codigo.html#cod-olival">10.2 olive_grove</a></p>
 <p><b>Algoritmo</b> (Macenski e Jambrecic, 2021, sobre o Karto): <b>casamento de scans correlativo</b> (Olson, 2009): para o scan novo, busca exaustiva em \((x, y, \theta)\) numa janela em volta da odometria, pontuando cada pose pela soma das células de uma grade de probabilidade "borrada" dos scans anteriores onde os pontos caem, primeiro grosseira e depois fina. O resultado vira um nó de um grafo de poses; fechamentos de laço por casamento contra cadeias de scans antigos próximos; otimização por ajuste esparso de poses (SPA, Konolige et al., 2010) com o Ceres.</p>
 <p><b>Por que falha na plantação:</b> as fileiras são linhas paralelas e iguais. Ao longo de uma fileira todas as posições casam igual (a resposta da correlação é uma "crista", não um pico), e na cabeceira há pouco que prenda a rotação. O yaw errou até 51°, e com o yaw errado o robô vai para a entrelinha errada.</p>
 <div class="caixa projeto"><span class="rot">No projeto (passo 3, sensores ideais, plantação)</span>
@@ -987,10 +1152,10 @@ Sem caminho: <code>sem_caminho</code>. A direção de chegada é a do caminho no
 <tr><td></td><td>EKF + SLAM LiDAR</td><td class="num">12/22</td><td class="num">8/22</td><td class="num">2,97</td><td class="num">38,9°</td></tr>
 <tr><td></td><td>EKF + VSLAM</td><td class="num">28/33</td><td class="num">20/33</td><td class="num">1,05</td><td class="num">8,3°</td></tr>
 </table></div>
-<p>Esses números são de antes do ruído dos sensores e das correções do EKF e do RTAB-Map; os atuais estão na seção 11.</p>
+<p>Esses números são de antes do ruído dos sensores e das correções do EKF e do RTAB-Map; os atuais estão na seção 12.</p>
 </div>
 
-<h3 id="outros-legado">10.2 Outros</h3>
+<h3 id="outros-legado">11.2 Outros</h3>
 <ul>
 <li><b><code>ekf_map_node</code></b> (<code>config/ekf_map.yaml</code>, só com <code>slam:=true</code>): um segundo EKF no frame <code>map</code> com a pose do slam_toolbox, para mostrar a elipse; não publica TF.</li>
 <li><b><code>goal_navigator</code></b>: vai a um objetivo sem Nav2 nem mapa, só desviando do que está à frente. Funciona na arena, não entra nas entrelinhas.</li>
@@ -1000,7 +1165,7 @@ Sem caminho: <code>sem_caminho</code>. A direção de chegada é a do caminho no
 
 <!-- ================================================================ -->
 <section id="resultados">
-<h2>11. Resultados atuais em uma página</h2>
+<h2>12. Resultados atuais em uma página</h2>
 <p><b>Bateria final</b> (nuvem, 2026-11-20, EKF + VSLAM mapeando do zero, checagem de patinagem e segurança ligadas, ruído ligado, sementes 101 a 505):</p>
 <div class="tabela"><table>
 <tr><th>Caso</th><th class="num">ATE (m)</th><th class="num">Erro máx. (m)</th><th class="num">Atingidos</th><th class="num">No alvo ≤ 0,5 m</th><th class="num">Paradas</th></tr>
@@ -1025,12 +1190,24 @@ Sem caminho: <code>sem_caminho</code>. A direção de chegada é a do caminho no
 <li><b>Plantação:</b> a localização segura; os waypoints perdidos do caso 3 são quase todos o contorno da pedra da cabeceira leste (vão de ~1,5 m com a camada de segurança).</li>
 <li><b>Olival:</b> o Nav2 cumpre tudo, mas o robô chega onde <i>acha</i> que é o alvo. O erro vinha do yaw (4 a 6° nas manobras de cabeceira viravam metros na volta) e, depois de corrigido o yaw, da distância (raio do pneu) e do escorregamento lateral. Cada um foi atacado por um nó (seções 4.3 a 4.5).</li>
 <li><b>O que sobra:</b> no olival, ATE de 0,41 m no caso 4 e 0,63 m no caso 5, erro máximo perto de 1 m, 41% dos waypoints a mais de 0,5 m do alvo, e rodadas em que o RTAB-Map desvia o <code>map</code> 1 a 2 m na volta com o <code>odom</code> bom. As correções foram validadas em 5 sementes (30 rodadas).</li>
+<li><b>Com o GNSS RTK:</b> esse desvio do <code>map</code> some (seção 6.7).</li>
 </ol>
+<p><b>GNSS RTK</b> (nuvem, 10 e 11/12, ruído ligado, uma rodada por semente e modo; médias das sementes, detalhes por semente na seção 6.7):</p>
+<div class="tabela"><table>
+<tr><th>Caso</th><th>Modo</th><th class="num">ATE (m)</th><th class="num">Erro máx. (m)</th><th class="num">ATE alinhado (m)</th></tr>
+<tr><td>Caso 2, plantação (101 a 103)</td><td>só VSLAM</td><td class="num">0,14</td><td class="num">0,26</td><td class="num">0,08</td></tr>
+<tr><td></td><td>só GNSS</td><td class="num">0,08</td><td class="num">0,15</td><td class="num">0,05</td></tr>
+<tr><td></td><td>GNSS + VSLAM</td><td class="num">0,07</td><td class="num">0,13</td><td class="num">0,04</td></tr>
+<tr><td>Caso 4, olival (101 e 202)</td><td>só VSLAM</td><td class="num">0,58</td><td class="num">1,28</td><td class="num">0,23</td></tr>
+<tr><td></td><td>só GNSS</td><td class="num">0,23</td><td class="num">0,43</td><td class="num">0,03</td></tr>
+<tr><td></td><td>GNSS + VSLAM</td><td class="num">0,21</td><td class="num">0,41</td><td class="num">0,03</td></tr>
+</table></div>
+<p>Com o GNSS o erro cai à metade ou menos e não cresce com a distância; o que sobra no olival é uma rotação de ~0,3° do <code>map</code>, herdada do alinhamento nos primeiros 8 m. Os dois modos com GNSS empatam porque o RTK ficou fixo o tempo todo nessas rotas.</p>
 </section>
 
 <!-- ================================================================ -->
 <section id="numeros">
-<h2>12. Todos os números: valor, onde entra e o que muda se mexer</h2>
+<h2>13. Todos os números: valor, onde entra e o que muda se mexer</h2>
 <p>Cola rápida para a pergunta "por que esse valor?". A explicação longa está na seção de cada nó.</p>
 <div class="tabela"><table>
 <tr><th>Parâmetro</th><th>Valor</th><th>Onde</th><th>Se aumentar / diminuir</th></tr>
@@ -1062,7 +1239,7 @@ Sem caminho: <code>sem_caminho</code>. A direção de chegada é a do caminho no
 <tr><td>Costmaps</td><td>5 cm; local 4 × 4 m; global 24 × 24 m</td><td><code>nav2_params.yaml</code></td><td>global menor: objetivos a mais de 6 m recusados</td></tr>
 <tr><td>Inflação</td><td>0,7 m, k = 3</td><td>idem</td><td>maior: a entrelinha de 1,8 m fica cara/intransitável</td></tr>
 <tr><td>RPP</td><td>0,4 m/s; lookahead 0,6 m; r_min 0,9 m; giro &gt; 0,6 rad</td><td>idem</td><td>lookahead menor oscila; maior corta curvas</td></tr>
-<tr><td>Chegada</td><td>0,15 m, 0,3 rad</td><td>idem</td><td>menor: o RPP briga com o ruído da pose</td></tr>
+<tr><td>Chegada</td><td>0,15 m, 0,3 rad; com o GNSS no <code>map</code>: 0,3 m e qualquer rumo</td><td>idem, via <code>simulation.launch.py</code></td><td>menor: o RPP briga com o ruído da pose; com o GNSS, 0,15 m e o rumo travavam o robô na encosta (seção 6.6)</td></tr>
 <tr><td>Progresso</td><td>0,3 m em 15 s</td><td>idem</td><td>menor tempo: falha o waypoint no "para e arranca" da entrelinha</td></tr>
 <tr><td>BT: espera do servidor</td><td>1000 ms</td><td>idem</td><td>20 ms (padrão): objetivos abortados com a CPU cheia</td></tr>
 <tr><td>Segurança: lentidão</td><td>0,2 m/s até 1,4 m à frente</td><td><code>collision_monitor.yaml</code></td><td>a 0,2 m/s o robô para em ~6 cm</td></tr>
@@ -1073,13 +1250,20 @@ Sem caminho: <code>sem_caminho</code>. A direção de chegada é a do caminho no
 <tr><td>Checagem: folga, ciscos</td><td>5 cm; &lt; 2 vizinhas em 0,3 m</td><td><code>waypoint_check.py</code></td><td>sem limpar ciscos: 37 de 95 pontos válidos passavam (agora 94)</td></tr>
 <tr><td>Parada no waypoint</td><td>3 s</td><td><code>nav2_params.yaml</code></td><td>tempo de coleta parada</td></tr>
 <tr><td>Fotos</td><td>1 a cada ~1 s, mín. 0,3 m entre elas, 1280 × 960</td><td>driver, <code>data_recorder</code></td><td>a 0,4 m/s, ~77% de sobreposição</td></tr>
+<tr><td>GNSS: satélites e copas</td><td>28 satélites, máscara 10°; bloqueio com 0,3 m de folhagem; travamento 2 s</td><td><code>gnss_model.py</code></td><td>mais folhagem tolerada: o RTK fixo atravessa a copa, o que não acontece no campo</td></tr>
+<tr><td>GNSS: estados</td><td>fixo ≥ 14 (volta com 18); flutuante ≥ 6; autônomo ≥ 4</td><td>idem</td><td>a histerese 14/18 evita o fixo piscar na borda da copa</td></tr>
+<tr><td>GNSS: σ declarado</td><td>fixo 0,015 m; flutuante 0,5 m; autônomo 1,5 m</td><td>idem → <code>/gps/fix</code></td><td>é o R do EKF global e do filtro da fusão: decide quanto cada estado pesa</td></tr>
+<tr><td>GNSS: alinhamento</td><td>8 m de trajeto, resíduo máx. 0,25 m; âncora 5 cm</td><td><code>gnss_localizer.py</code></td><td>menos trajeto: o rumo do <code>map</code> erra mais; resíduo maior: aceita alinhar com o RTK ruim</td></tr>
+<tr><td>GNSS: σ do yaw publicado</td><td>0,2°</td><td>idem → <code>ekf_gps</code></td><td>o yaw vem do EKF local, sem informação nova; um σ maior só deixaria o EKF global hesitar</td></tr>
+<tr><td>Fusão: deriva do VSLAM</td><td>0,025 m/√s</td><td>idem</td><td>maior: o mapa segue o flutuante (σ 0,5 m) mais depressa; menor: confia mais no VSLAM e corrige a deriva dele mais devagar</td></tr>
+<tr><td>TF do GNSS</td><td>20 Hz, carimbo +0,1 s</td><td>idem</td><td>sem o adiantamento, o Nav2 e o costmap esperam ou extrapolam o TF (seção 6.5)</td></tr>
 <tr><td>Métrica "no alvo"</td><td>≤ 0,5 m pela pose verdadeira</td><td><code>estatistica_bateria.py</code></td><td>critério da coleta, não do Nav2</td></tr>
 </table></div>
 </section>
 
 <!-- ================================================================ -->
 <section id="banca-geral">
-<h2>13. Perguntas gerais da banca</h2>
+<h2>14. Perguntas gerais da banca</h2>
 <details class="banca"><summary>Por que o EKF não usa o ângulo calculado pelas rodas?</summary>
 <p>No skid-steer as rodas arrastam de lado nas curvas, e o ângulo das rodas erra a cada giro (por isso até a bitola efetiva precisou de um fator 1,33). O giroscópio mede a rotação diretamente.</p></details>
 <details class="banca"><summary>Por que o RTAB-Map não calcula a própria odometria visual?</summary>
@@ -1109,7 +1293,7 @@ Sem caminho: <code>sem_caminho</code>. A direção de chegada é a do caminho no
 
 <!-- ================================================================ -->
 <section id="referencias">
-<h2>14. Referências para citar</h2>
+<h2>15. Referências para citar</h2>
 <ul>
 <li>Thrun, Burgard e Fox. <i>Probabilistic Robotics</i>. MIT Press, 2005. (Filtros de Bayes, EKF, grades de ocupação, modelo de odometria.)</li>
 <li>Moore e Stouch. A generalized extended Kalman filter implementation for the Robot Operating System. IAS-13, 2014. (<code>robot_localization</code>.)</li>
@@ -1129,6 +1313,11 @@ Sem caminho: <code>sem_caminho</code>. A direção de chegada é a do caminho no
 <li>Hart, Nilsson e Raphael. A formal basis for the heuristic determination of minimum cost paths. IEEE SSC, 1968. (A*.)</li>
 <li>Choset. Coverage of known spaces: the boustrophedon cellular decomposition. Autonomous Robots, 2000.</li>
 <li>Olson. Real-time correlative scan matching. ICRA, 2009. · Konolige et al. Efficient sparse pose adjustment for 2D mapping. IROS, 2010. · Macenski e Jambrecic. SLAM Toolbox. JOSS, 2021.</li>
+<li>Takasu e Yasuda. Development of the low-cost RTK-GPS receiver with an open source program package RTKLIB. ISGNSS, 2009. · u-blox. ZED-F9P integration manual e datasheet (receptor de referência).</li>
+<li>Teunissen. The least-squares ambiguity decorrelation adjustment (LAMBDA). J. Geodesy, 1995. (Fixação das ambiguidades no RTK.)</li>
+<li>Kabsch. A solution for the best rotation to relate two sets of vectors. Acta Cryst., 1976. · Umeyama. Least-squares estimation of transformation parameters between two point patterns. IEEE PAMI, 1991. (Alinhamento do GNSS ao mapa.)</li>
+<li>Karney. Transverse Mercator with an accuracy of a few nanometers. J. Geodesy, 2011. (Projeção UTM.)</li>
+<li>Groves. <i>Principles of GNSS, Inertial, and Multisensor Integrated Navigation Systems</i>. Artech House, 2ª ed., 2013. (Braço de alavanca, Gauss-Markov, fusão.)</li>
 <li>REP-105: Coordinate frames for mobile platforms. · ISO 3691-4:2020 (veículos industriais sem condutor).</li>
 </ul>
 <p class="rodape">Fontes: código e configurações em <code>agrobot_webots/</code>, <code>claude/manual.md</code>, e os resultados em <code>resultados/</code> nos arquivos do projeto. Valores de bibliotecas (RTAB-Map 0.23, Nav2 1.3) conferidos nas configurações; detalhes internos delas seguem os artigos citados. Para mudar um texto, edite <code>site/estudo.html</code>.</p>

@@ -30,7 +30,7 @@
 
     <main id="texto">
 <h1>O código do Agrobot, trecho por trecho</h1>
-<p class="lead">Os trechos do repositório que implementam os algoritmos do sistema oficial (Webots, EKF, VSLAM com RTAB-Map, Nav2, camada de segurança e missões de waypoints, nos mundos da plantação e do olival). Cada trecho vem com os comentários do que cada parte faz e com links para a explicação do algoritmo na aba <a href="estudo.html">Algoritmos</a>. Lá, cada seção tem um link de volta para cá.</p>
+<p class="lead">Os trechos do repositório que implementam os algoritmos do sistema oficial (Webots, EKF, VSLAM com RTAB-Map, GNSS RTK, Nav2, camada de segurança e missões de waypoints, nos mundos da plantação e do olival). Cada trecho vem com os comentários do que cada parte faz e com links para a explicação do algoritmo na aba <a href="estudo.html">Algoritmos</a>. Lá, cada seção tem um link de volta para cá.</p>
 
 <div class="caixa cuidado"><span class="rot">Como ler</span>
 <p>O código aparece como está na <code>main</code> (os trechos são copiados do repositório por um script, então os números de linha são os do arquivo). Clique num número em <span class="lref-ex">L514</span> nos comentários para destacar a linha; <b>ver no GitHub</b> abre o arquivo inteiro. Os links verdes levam à seção do algoritmo correspondente. Os comentários originais do código ficam em cinza; vale lê-los, porque muitos explicam o porquê de um valor.</p>
@@ -52,10 +52,12 @@
 <tr><td>VSLAM (RTAB-Map)</td><td><code>config/rtabmap.yaml</code>, <code>rtabmap_olive_grove.yaml</code></td><td><a href="#cod-vslam-launch">5.1</a> a <a href="#cod-rtab-laco">5.4</a></td><td>{E:no-rtabmap|5.3}</td></tr>
 <tr><td>Junção dos LiDARs</td><td><code>lidar_merge.py</code></td><td><a href="#cod-merge">5.5</a></td><td>{E:no-merge|5.2}</td></tr>
 <tr><td>Grade de ocupação</td><td><code>rtabmap.yaml</code>, <code>stable_map.py</code></td><td><a href="#cod-grade">5.6</a>, <a href="#cod-stable">5.7</a></td><td>{E:grade|5.4}, {E:stable|5.5}</td></tr>
-<tr><td>Nav2</td><td><code>config/nav2_params.yaml</code></td><td><a href="#cod-costmap">6</a></td><td>{E:nav2|6}</td></tr>
-<tr><td>Camada de segurança</td><td><code>config/collision_monitor.yaml</code>, <code>cmd_vel_mux.py</code></td><td><a href="#cod-cm-limit">7</a></td><td>{E:seguranca|7}</td></tr>
-<tr><td>Missões, checagem dos waypoints, fotos</td><td><code>waypoint_mission.py</code>, <code>waypoint_check.py</code>, <code>data_recorder.py</code></td><td><a href="#cod-wp-arquivo">8</a></td><td>{E:missao|8}</td></tr>
-<tr><td>Mundos</td><td><code>scripts/generate_plantation_field.py</code>, <code>generate_olive_grove.py</code></td><td><a href="#cod-mundos">9</a></td><td>{E:no-webots|2.1}</td></tr>
+<tr><td>Receptor GNSS RTK (estados, erro, copas)</td><td><code>gnss_model.py</code>, <code>agrobot_driver.py</code></td><td><a href="#cod-gnss-modelo">6.1</a> a <a href="#cod-gnss-driver">6.4</a></td><td>{E:gnss-receptor|6.1}, {E:gnss-copas|6.2}</td></tr>
+<tr><td>GNSS no mapa e os três modos</td><td><code>gnss_localizer.py</code>, <code>geodesy.py</code>, <code>config/ekf_gps.yaml</code></td><td><a href="#cod-gnss-kabsch">6.5</a> a <a href="#cod-gnss-chegada">6.13</a></td><td>{E:no-gnss|6.3}, {E:no-ekfgps|6.4}, {E:gnss-modos|6.5}</td></tr>
+<tr><td>Nav2</td><td><code>config/nav2_params.yaml</code></td><td><a href="#cod-costmap">7</a></td><td>{E:nav2|7}</td></tr>
+<tr><td>Camada de segurança</td><td><code>config/collision_monitor.yaml</code>, <code>cmd_vel_mux.py</code></td><td><a href="#cod-cm-limit">8</a></td><td>{E:seguranca|8}</td></tr>
+<tr><td>Missões, checagem dos waypoints, fotos</td><td><code>waypoint_mission.py</code>, <code>waypoint_check.py</code>, <code>data_recorder.py</code></td><td><a href="#cod-wp-arquivo">9</a></td><td>{E:missao|9}</td></tr>
+<tr><td>Mundos</td><td><code>scripts/generate_plantation_field.py</code>, <code>generate_olive_grove.py</code></td><td><a href="#cod-mundos">10</a></td><td>{E:no-webots|2.1}</td></tr>
 </table></div>
 
 <p>O caminho de um dado, do sensor à roda, com o arquivo de cada passo:</p>
@@ -64,6 +66,8 @@ Webots ─► agrobot_driver.py (+ sensor_noise.py) ─► /wheel/odom, /imu/dat
 /wheel/odom ─► wheel_slip_monitor.py ─► slope_slip.py (olival) ─► EKF (ekf.yaml) ─► odom → base_link
 /lidar3d/points ─► row_heading.py (olival) ─► EKF (ekf_row_heading.yaml)
 câmera + /lidar3d/merged (lidar_merge.py) ─► rtabmap (rtabmap.yaml) ─► map → odom ─► stable_map.py ─► grade
+Webots GPS ─► agrobot_driver.py (+ gnss_model.py) ─► /gps/fix ─► gnss_localizer.py (+ geodesy.py) ─► ekf_gps (ekf_gps.yaml)
+   └─► map → odom (só GNSS) ou map → map_vslam (GNSS + VSLAM, com o rtabmap em map_vslam → odom)
 waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► collision_monitor.yaml ─► driver
 </pre>
 </section>
@@ -419,11 +423,186 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 </section>
 
 <!-- ================================================================ -->
+<section id="c-gnss">
+<h2>6. GNSS RTK: receptor, alinhamento ao mapa e os três modos</h2>
+<p>O GNSS tem duas metades. No driver, o <code>gnss_model.py</code> transforma a posição verdadeira do GPS do Webots numa medida de receptor RTK de baixo custo, com estado da solução, erro e covariância, e com o sinal cortado pelas copas. Fora do simulador, o <code>gnss_localizer.py</code> põe essa medida no frame <code>map</code> (alinhamento, braço de alavanca, yaw) e, conforme o modo, publica a correção do mapa. O <code>ekf_gps_node</code> é um segundo EKF do <code>robot_localization</code>, só com configuração.</p>
+
+<h3 id="cod-gnss-modelo">6.1 Os números do receptor simulado</h3>
+<!-- trecho id="cod-gnss-modelo-t" arquivo="agrobot_webots/agrobot_webots/gnss_model.py" de="# Constelação virtual." ate="REPORTED_STD = {FIX: 0.015" -->
+<ul class="notas">
+<li>{L:SATELLITE_COUNT = 28..ELEVATION_MASK = math.radians(10.0)} Uma constelação virtual de 28 satélites acima de 10° de elevação: o número típico de satélites de GPS, Galileo, GLONASS e BeiDou visíveis com o céu aberto, sem simular órbitas (ficam parados durante a rodada).</li>
+<li>{L:FOLIAGE_BLOCK_PATH = 0.3} Um satélite só é bloqueado se a linha até ele atravessa pelo menos 30 cm de copa: a borda da copa é rala e quase não atenua.</li>
+<li>{L:LOCK_TIME = 2.0..SINGLE_MIN_SATS = 4} Os limiares da máquina de estados, em satélites: o fixo se mantém com 14 travados (visíveis há 2 s), volta só com 18 (histerese, para não piscar na borda da copa), o flutuante precisa de 6 visíveis e a posição autônoma de 4.</li>
+<li>{L:REFIX_TIME_MIN = 3.0..REFIX_TIME_MEAN_EXTRA = 5.0} Depois de perder o fixo, refixar leva 3 s mais um tempo exponencial de média 5 s: a resolução das ambiguidades (LAMBDA) precisa de várias épocas seguidas.</li>
+<li>{L:FIX: (0.007, 60.0, 0.005),..SINGLE: (1.0, 60.0, 0.3),} O erro de cada estado: um processo de Gauss-Markov (σ, τ) mais ruído branco, por eixo. Fixo ~1 cm, flutuante ~0,35 m, autônomo ~1 m, nas ordens de grandeza do datasheet do u-blox ZED-F9P.</li>
+<li>{L:VERTICAL_FACTOR = 1.8} O vertical erra 1,8 vez o horizontal (geometria dos satélites, todos acima do robô).</li>
+<li>{L:REPORTED_STD = } O σ que o receptor <b>declara</b> no <code>NavSatFix</code>, um pouco acima do erro simulado, como os receptores fazem. É o \(R\) do EKF global e do filtro da fusão.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:gnss-receptor}</p>
+
+<h3 id="cod-gnss-copas">6.2 Satélites atrás das copas: raio contra elipsoide</h3>
+<!-- trecho id="cod-gnss-copas-t" arquivo="agrobot_webots/agrobot_webots/gnss_model.py" de="def foliage_paths(antenna, directions, canopies):" ate="return length.sum(axis=0)" -->
+<ul class="notas">
+<li>{L:radii = np.stack} Cada copa é um elipsoide (raio horizontal e vertical, tirados da <code>OliveTree</code> do mundo).</li>
+<li>{L:q = (np.asarray(antenna, dtype=float) - c[:, :3]) / radii..v = directions[None, :, :] / radii[:, None, :]} Dividindo pelos raios, o elipsoide vira a esfera unitária. A linha da antena até o satélite é \(p(t) = q + t\,v\), com \(t\) em metros (a direção original é unitária).</li>
+<li>{L:a = np.sum(v * v, axis=-1)..disc = b * b - 4.0 * a * cc} Interseção com a esfera: \(|q + t v|^2 = 1\), isto é, \(a t^2 + b t + c = 0\). Discriminante positivo: a linha corta a copa.</li>
+<li>{L:t1 = (-b - root) / (2.0 * a)..return length.sum(axis=0)} O comprimento dentro da copa é \(t_2 - t_1\), só a parte à frente da antena (\(t \gt 0\)), somado em todas as copas. Tudo vetorizado: copas × satélites de uma vez.</li>
+</ul>
+<!-- trecho id="cod-gnss-visivel" arquivo="agrobot_webots/agrobot_webots/gnss_model.py" de="    def visible_mask(self, antenna):" ate="return paths &lt; FOLIAGE_BLOCK_PATH" -->
+<ul class="notas">
+<li>{L:near = (np.hypot(self.canopies[:, 0] - antenna[0],} Só as copas a menos de 40 m entram: as mais longe ficam abaixo da máscara de 10° vistas da antena.</li>
+<li>{L:return paths} Visível = menos de 30 cm de folhagem na linha. No meio da entrelinha do olival a antena vê ~25 satélites, na borda da copa ~22, embaixo dela ~13.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:gnss-copas}</p>
+
+<h3 id="cod-gnss-estados">6.3 A máquina de estados e o erro Gauss-Markov</h3>
+<!-- trecho id="cod-gnss-estados-t" arquivo="agrobot_webots/agrobot_webots/gnss_model.py" de="    def step(self, dt, antenna):" ate="        self.state = state" -->
+<ul class="notas">
+<li>{L:if self.ideal:..return FIX, np.zeros(3), REPORTED_STD[FIX]} Com <code>sensor_noise:=false</code> o receptor é ideal: sempre fixo, sem erro.</li>
+<li>{L:self.clear_time = np.where(visible, self.clear_time + dt, 0.0)..self.locked = int((self.clear_time >= LOCK_TIME).sum())} Cada satélite tem um relógio de quanto tempo está visível. Ao ser bloqueado, zera; só conta como <b>travado</b> (fase da portadora rastreada) depois de 2 s.</li>
+<li>{L:for state, (sigma, tau, _) in ERROR_MODEL.items():..* self.rng.normal(0.0, 1.0, 3) * self._vertical())} Gauss-Markov discreto: \(b_k = \varphi\, b_{k-1} + \sqrt{1-\varphi^2}\,\sigma\, w_k\), com \(\varphi = e^{-\Delta t/\tau}\) e \(w_k \sim \mathcal N(0,1)\). A variância fica \(\sigma^2\) e o erro é correlacionado por ~\(\tau\) segundos, como o de um receptor real (não pula a cada medida). Os três correm sempre: trocar de estado não cria um salto artificial.</li>
+<li>{L:white = ERROR_MODEL[self.state][2]..return self.state, error, REPORTED_STD[self.state]} O erro da medida é o do estado atual mais o ruído branco.</li>
+<li>{L:if self.visible < SINGLE_MIN_SATS:..self._lose_fix(SINGLE)} Poucos visíveis: sem sinal (menos de 4) ou autônomo (menos de 6).</li>
+<li>{L:if self.state == FIX:..self._lose_fix(FLOAT)} O fixo cai para flutuante quando sobram menos de 14 travados.</li>
+<li>{L:self.state = FLOAT..self.regain_time = 0.0} Para voltar ao fixo: 18 travados por <code>regain_needed</code> segundos seguidos; se cair abaixo de 18, o relógio zera.</li>
+<li>{L:def _lose_fix..REFIX_TIME_MEAN_EXTRA))} Ao perder o fixo, sorteia quanto tempo a próxima fixação vai levar (3 s + exponencial de média 5 s).</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:gnss-receptor} · {E:gnss-copas}</p>
+
+<h3 id="cod-gnss-driver">6.4 O driver publica o /gps/fix</h3>
+<!-- trecho id="cod-gnss-driver-t" arquivo="agrobot_webots/agrobot_webots/agrobot_driver.py" de="    def publish_gnss(self, stamp):" ate="'travados': self.rtk.locked" -->
+<ul class="notas">
+<li>{L:latitude, longitude, altitude = self.gnss.getValues()} O GPS do Webots dá latitude e longitude exatas (WGS84), da referência geográfica do mundo.</li>
+<li>{L:antenna = np.array(self.gnss_node.getPosition())..rotation @ np.array(GNSS_ANTENNA_OFFSET))} A posição verdadeira da antena no mundo, para o teste das copas: é ela, e não o centro do robô, que precisa ver o céu.</li>
+<li>{L:state, error, std = self.rtk.step(} Um passo do receptor (seção <a href="#cod-gnss-estados">6.3</a>).</li>
+<li>{L:message.status.status = NavSatStatus.STATUS_NO_FIX} Sem sinal: <code>NO_FIX</code> e posição NaN, como um driver real.</li>
+<li>{L:NavSatStatus.STATUS_GBAS_FIX if state in (FIX, FLOAT)} Fixo e flutuante são RTK (há correção da base); a diferença vai na covariância e no <code>/gps/rtk_state</code>.</li>
+<li>{L:message.latitude, message.longitude = geodesy.offset(} O erro, em metros a leste e a norte, entra pela mesma projeção UTM que o Webots usa: no mundo simulado, UTM e o plano do Webots coincidem.</li>
+<li>{L:variance = std * std..0.0, 0.0, variance * VERTICAL_FACTOR ** 2]} A covariância declarada (diagonal), que o <code>gnss_localizer</code> repassa ao EKF global.</li>
+<li>{L:self.gnss_state_publisher.publish(String(data=json.dumps(} O estado e os satélites, em JSON, para os CSVs da missão e para o site.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:gnss-receptor}</p>
+
+<span id="no-gnss"></span>
+<h3 id="cod-gnss-kabsch">6.5 Ajuste rígido 2D com âncora (Kabsch)</h3>
+<p>O robô não tem bússola nem duas antenas, então o rumo do <code>map</code> em relação ao leste sai do próprio trajeto: os primeiros metros em UTM são casados com os mesmos metros no <code>odom</code>.</p>
+<!-- trecho id="cod-gnss-kabsch-t" arquivo="agrobot_webots/agrobot_webots/geodesy.py" de="def fit_rigid_2d(source, target, anchor=None):" ate="return theta, ox, oy, math.sqrt(error / n)" -->
+<ul class="notas">
+<li>{L:if anchor is None:..ty = sum(p[1] for p in target) / n} Sem âncora, o Kabsch clássico: tira os centroides dos dois conjuntos.</li>
+<li>{L:(sx, sy), (tx, ty) = anchor} Com âncora, o ponto da partida tem que casar exatamente: o <code>map</code> nasce ali. Assim um erro de escala da odometria (raio do pneu) só gira um pouco o ajuste, sem deslocar a origem.</li>
+<li>{L:sxx += ax * bx + ay * by..theta = math.atan2(sxy, sxx)} Em 2D o Kabsch tem forma fechada: o ângulo que minimiza \(\sum_i \lVert R(\theta)\,a_i + t - b_i\rVert^2\) é \(\theta = \operatorname{atan2}\big(\sum_i a_i \times b_i,\ \sum_i a_i \cdot b_i\big)\), sem SVD.</li>
+<li>{L:ox = tx - (c * sx - s * sy)..oy = ty - (s * sx + c * sy)} A translação leva a âncora (ou o centroide) de um conjunto ao do outro.</li>
+<li>{L:return theta, ox, oy, math.sqrt(error / n)} Devolve também o resíduo rms, em metros: é ele que decide se o alinhamento presta.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-gnss}</p>
+
+<h3 id="cod-gnss-alinha">6.6 O alinhamento nos primeiros 8 m</h3>
+<!-- trecho id="cod-gnss-alinha-t" arquivo="agrobot_webots/agrobot_webots/gnss_localizer.py" de="    def try_align(self):" ate="'leste (UTM). A partir de agora o EKF global recebe o GNSS.')" mais="1" -->
+<ul class="notas">
+<li>{L:spread = max(math.hypot(..if spread < self.align_distance:} Os pares (fixo em UTM, pose no <code>odom</code> no mesmo carimbo) se acumulam até o robô se afastar 8 m da partida. Só entram fixos com σ declarado até 5 cm, isto é, RTK fixo. Antes disso o EKF global anda só com as rodas.</li>
+<li>{L:for use_lever in (False, True):} Duas passadas: a primeira sem o braço de alavanca, porque para girá-lo para UTM é preciso o rumo, que ainda não se sabe; a segunda com o braço girado pelo rumo da primeira.</li>
+<li>{L:geodesy.lever_arm_offset(roll, pitch,..source.append((gp[0] - dx, gp[1] - dy))} Da antena para o <code>base_link</code>, ainda em UTM (o yaw em UTM é o do <code>odom</code> menos \(\theta\)).</li>
+<li>{L:anchored = [i for i, p in enumerate(self.pairs)..len(anchored) for k in (0, 1)))} A âncora: a média dos fixos com o robô ainda a menos de 5 cm da partida.</li>
+<li>{L:if rms > self.align_max_rms:..'Recomeçando.')} Resíduo acima de 0,25 m (fixo errado, pares trocados): descarta e recomeça. Sem calibração das rodas o resíduo em 8 m chega a 0,10 m, por isso o limite não é mais apertado.</li>
+<li>{L:self.alignment = (theta, tx, ty)..heading = math.degrees(-theta)} Daqui em diante, cada fixo vira uma posição no <code>map</code>. O rumo do eixo x do <code>map</code> em relação ao leste vai para o <code>/gps/alignment</code>.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-gnss}</p>
+
+<h3 id="cod-gnss-braco">6.7 Braço de alavanca e a posição no map</h3>
+<!-- trecho id="cod-gnss-braco-t" arquivo="agrobot_webots/agrobot_webots/geodesy.py" de="def lever_arm_offset(roll, pitch, yaw, lever):" ate="return cy * x2 - sy * y2, sy * x2 + cy * y2" -->
+<ul class="notas">
+<li>{L:y1 = cr * ly - sr * lz..z1 = sr * ly + cr * lz} A antena fica 0,88 m acima do <code>base_link</code>. Girada pelo roll da IMU, numa encosta de 5% ela sai ~4 cm para o lado, mais que o erro do RTK fixo.</li>
+<li>{L:x2 = cp * lx + sp * z1} Depois o pitch (subindo a encosta, a antena vai para trás ou para a frente).</li>
+<li>{L:return cy * x2 - sy * y2, sy * x2 + cy * y2} Por fim o yaw: \(R_z(\psi)R_y(\theta)R_x(\phi)\,\ell\), só a parte horizontal.</li>
+</ul>
+<!-- trecho id="cod-gnss-publica" arquivo="agrobot_webots/agrobot_webots/gnss_localizer.py" de="    def publish(self, message, g, lever):" ate="self.publisher.publish(odom)" -->
+<ul class="notas">
+<li>{L:ax = c * g[0] - s * g[1] + tx..ay = s * g[0] + c * g[1] + ty} O fixo (UTM menos o primeiro fixo) passa para o <code>map</code> pelo alinhamento.</li>
+<li>{L:dx, dy = geodesy.lever_arm_offset(roll, pitch, yaw, lever)..odom.pose.pose.position.y = ay - dy} Desconta o braço com o roll e o pitch da IMU e o yaw do <code>odom</code>: o resultado é a posição do <code>base_link</code>.</li>
+<li>{L:vee, ven, vnn = cov[0], cov[1], cov[4]..cxy = c * s * (vee - vnn) + (c * c - s * s) * ven} A covariância leste/norte do receptor girada para o <code>map</code>: \(\Sigma_{map} = R\,\Sigma_{EN}\,R^\top\).</li>
+<li>{L:for i in (14, 21, 28, 35):} O resto (z e orientação) com variância enorme: o EKF global só usa x e y desta mensagem.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-gnss}</p>
+
+<h3 id="cod-gnss-yaw">6.8 O yaw do odom repassado ao EKF global</h3>
+<!-- trecho id="cod-gnss-yaw-t" arquivo="agrobot_webots/agrobot_webots/gnss_localizer.py" de="    def odom_callback(self, message):" ate="self.yaw_publisher.publish(out)" -->
+<ul class="notas">
+<li>{L:self.odom_yaw = yaw_of(q)} Uma antena só não mede o rumo. O <code>map</code> nasce no <code>odom</code>, então o yaw do EKF local (giroscópio corrigido pelas fileiras) vale direto no <code>map</code>: a rotação entre os dois fica zero e o GNSS corrige só a posição.</li>
+<li>{L:self.odom_history.append(} Guarda ~3 s de posições do <code>/odom</code> para interpolar no carimbo de cada pose do EKF global (modo só GNSS, seção <a href="#cod-gnss-dono">6.11</a>).</li>
+<li>{L:out.header.stamp = message.header.stamp} Repassa cada mensagem com o mesmo carimbo, em vez de ler o TF na hora do fixo: um yaw 30 ms atrasado, girando no lugar a 1 rad/s, girava o <code>map</code> ~2°.</li>
+<li>{L:cov[35] = YAW_STD * YAW_STD} σ de 0,2°: apertado de propósito, para o yaw do <code>map</code> ser o do <code>odom</code>.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-gnss}</p>
+
+<span id="no-ekfgps"></span>
+<h3 id="cod-gnss-ekf">6.9 ekf_gps_node: o EKF global</h3>
+<!-- trecho id="cod-gnss-ekf-t" arquivo="agrobot_webots/config/ekf_gps.yaml" de="    publish_tf: false" ate="odom2_relative: false" -->
+<ul class="notas">
+<li>{L:publish_tf: false} Ele nunca publica TF: quem publica é o <code>gnss_localizer</code> (seção <a href="#cod-gnss-dono">6.11</a>) ou o RTAB-Map.</li>
+<li>{L:world_frame: map} O mesmo pacote do EKF local, agora no frame <code>map</code>: o arranjo de dois EKFs da REP-105.</li>
+<li>{L:process_noise_covariance: [0.01..1.0,   0.025, 0.04,} Q de x e y com 0,01 (escalado pela velocidade): folga para o escorregamento que as rodas não veem, para o GNSS conseguir puxar a posição. vx com 1,0, como no EKF local.</li>
+<li>{L:initial_estimate_covariance: [1e-6} O <code>map</code> nasce na pose de partida: posição e yaw iniciais quase certos.</li>
+<li>{L:odom0: /wheel/odom..true,  true,  false,} As rodas, vx e vy (o launch troca o tópico para o que sai da checagem de patinagem e da correção da encosta).</li>
+<li>{L:odom1: /gps/odometry..odom1_config: [true,  true,  false,} A posição x, y do GNSS no <code>map</code>, com a covariância do receptor. Sem rejeição por Mahalanobis: depois de um trecho flutuante, o primeiro fixo pode estar longe da estimativa, e é ele que está certo.</li>
+<li>{L:odom2: /gps/yaw..false, false, true,} O yaw do <code>odom</code> repassado (seção <a href="#cod-gnss-yaw">6.8</a>). Sem ele, só com o giroscópio, o yaw do <code>map</code> derivou 12° em 10 minutos no olival.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:no-ekfgps} · {E:no-ekf}</p>
+
+<h3 id="cod-gnss-modos">6.10 O launch escolhe o modo</h3>
+<!-- trecho id="cod-gnss-modos-t" arquivo="agrobot_webots/launch/simulation.launch.py" de="    def start_gps(context):" ate="'vslam_frame': VSLAM_FUSION_FRAME}]," -->
+<ul class="notas">
+<li>{L:if not gps_on(context):} O GNSS é um dos sensores principais (<code>gps:=true</code> é o padrão), mas precisa do EKF local e de um mundo com referência geográfica (plantação ou olival).</li>
+<li>{L:if owner:..'map -> odom, da posição do EKF global (sem VSLAM).')} <b>Só GNSS</b> (<code>vslam:=false</code>): o <code>gnss_localizer</code> é o dono de <code>map → odom</code>.</li>
+<li>{L:elif fusion:..'pelo GNSS.')} <b>GNSS + VSLAM</b> (<code>gps_fusion:=true</code>): o RTAB-Map publica <code>map_vslam → odom</code> e o GNSS o elo de cima.</li>
+<li>{L:mode = 'compare'} <b>Só VSLAM</b> (o padrão): o RTAB-Map é o dono de <code>map → odom</code>; o GNSS e o EKF global rodam só para comparar e gravar nos CSVs.</li>
+</ul>
+<p>Na fusão, o RTAB-Map passa a publicar o mapa dele num frame próprio:</p>
+<!-- trecho id="cod-gnss-modos-rtab" arquivo="agrobot_webots/launch/simulation.launch.py" de="        if gps_fusion_on(context):" apos="rtabmap_remappings = [('scan_cloud', LIDAR_MERGED)]" ate="rtabmap_parameters['map_frame_id'] = VSLAM_FUSION_FRAME" -->
+<ul class="notas">
+<li>{L:rtabmap_parameters['map_frame_id'] = VSLAM_FUSION_FRAME} A cadeia fica <code>map → map_vslam → odom → base_link</code>, cada elo com um dono só.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:gnss-modos}</p>
+
+<h3 id="cod-gnss-dono">6.11 Só GNSS: map → odom só de translação</h3>
+<!-- trecho id="cod-gnss-dono-t" arquivo="agrobot_webots/agrobot_webots/gnss_localizer.py" de="    def global_callback(self, message):" ate="self.tf_broadcaster.sendTransform(t)" -->
+<ul class="notas">
+<li>{L:odom = self.odom_at(Time.from_msg(message.header.stamp).nanoseconds)..self.tf_translation = (p.x - odom[0], p.y - odom[1])} \(T^{map}_{odom}\) é a diferença entre a posição do EKF global e a do <code>/odom</code> no mesmo carimbo (interpolada), sem rotação. O <code>map → odom</code> do próprio <code>robot_localization</code> balançava ~0,5° a cada giro no lugar e movia o waypoint ~0,2 m.</li>
+<li>{L:stamp = self.get_clock().now() + Duration(seconds=TF_FUTURE)} Publicado a 20 Hz (timer) com o carimbo 0,1 s à frente, como o RTAB-Map: quem procura o TF no instante do <code>odom</code> mais novo o encontra sem esperar.</li>
+<li>{L:t.child_frame_id = (self.odom_frame if self.mode == 'owner'..else self.vslam_frame)} O mesmo publicador serve à fusão, com <code>map_vslam</code> no lugar do <code>odom</code>.</li>
+<li>{L:t.transform.rotation.w = 1.0} Rotação zero: o yaw do <code>map</code> é o do <code>odom</code> (seção <a href="#cod-gnss-yaw">6.8</a>).</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:gnss-modos}</p>
+
+<h3 id="cod-gnss-fusao">6.12 GNSS + VSLAM: filtro de Kalman do deslocamento entre os mapas</h3>
+<!-- trecho id="cod-gnss-fusao-t" arquivo="agrobot_webots/agrobot_webots/gnss_localizer.py" de="    def process_fusion(self, now):" ate="self.fusion_count[key] += 1" -->
+<ul class="notas">
+<li>{L:t = self.lookup(self.vslam_frame, self.base_frame, stamp)} A pose do robô no mapa do VSLAM no carimbo do fixo (espera até 1 s pelo TF).</li>
+<li>{L:gx = c * g[0] - s * g[1] + tx - dx..z = (gx - t.translation.x, gy - t.translation.y)} A medida \(z\): onde o GNSS põe o robô menos onde o VSLAM o põe. É o deslocamento entre os dois mapas, visto por este fixo.</li>
+<li>{L:self.offset_var[k] += FUSION_DRIFT ** 2 * dt} <b>Previsão:</b> o deslocamento é um passeio aleatório, \(P^- = P + q\,\Delta t\) com \(q = 0{,}025^2\) m²/s (a deriva do VSLAM, ~0,5 m em 8 min no olival).</li>
+<li>{L:gain = self.offset_var[k] / (self.offset_var[k] + variance)..self.offset_var[k] *= (1.0 - gain)} <b>Atualização</b>, um filtro escalar por eixo: \(K = P^-/(P^- + R)\), \(x \leftarrow x + K(z - x)\), \(P = (1-K)P^-\), com \(R\) a variância declarada pelo receptor. Com o RTK fixo a cada 0,2 s, \(K \approx 0{,}5\) e o mapa segue o GNSS (σ ~1 cm). Logo depois de cair para flutuante (\(R = 0{,}25\) m²), \(K \approx 0{,}001\): o mapa fica no VSLAM; se o flutuante durar, ele segue o GNSS devagar, com constante de tempo de ~10 s.</li>
+<li>{L:self.tf_translation = tuple(self.offset)} O resultado vira o <code>map → map_vslam</code> publicado na seção <a href="#cod-gnss-dono">6.11</a>. Sem fixo nenhum, o deslocamento fica parado e o VSLAM segue sozinho sob a copa.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:gnss-modos}</p>
+
+<h3 id="cod-gnss-chegada">6.13 A chegada nos waypoints com o GNSS no map</h3>
+<!-- trecho id="cod-gnss-chegada-t" arquivo="agrobot_webots/launch/simulation.launch.py" de="    def goal_tolerance(context):" ate="        return 0.15, 0.3" -->
+<ul class="notas">
+<li>{L:gnss_owner = (gps_on(context) and not flag(context, 'vslam')..return 0.3, 3.2} Nos dois modos em que o GNSS corrige o <code>map</code>, a chegada aceita 0,3 m e qualquer rumo (3,2 rad passa de π). Girando no lugar na encosta o robô escorrega 0,1 a 0,3 m de verdade; o GNSS mostra isso, o robô sai da tolerância no meio do giro e o RPP alternava entre girar e voltar ao ponto.</li>
+<li>{L:return 0.15, 0.3} Só VSLAM: a tolerância de sempre (seção <a href="#cod-rpp">7.3</a>).</li>
+</ul>
+<!-- trecho id="cod-gnss-chegada-nav" arquivo="agrobot_webots/launch/navigation.launch.py" de="'controller_server.ros__parameters.general_goal_checker.'" ate="'yaw_goal_tolerance': LaunchConfiguration('yaw_goal_tolerance')," -->
+<ul class="notas">
+<li>{L:'xy_goal_tolerance': LaunchConfiguration('xy_goal_tolerance'),} O launch do Nav2 recebe as duas como argumentos e as escreve por cima do <code>nav2_params.yaml</code>, no <code>general_goal_checker</code> do controlador.</li>
+</ul>
+<p class="liga"><span>No estudo</span> {E:gnss-chegada} · {E:gnss-resultados}</p>
+</section>
+
+<!-- ================================================================ -->
 <section id="c-nav2">
-<h2>6. Navegação: Nav2</h2>
+<h2>7. Navegação: Nav2</h2>
 <p>Do Nav2, o nosso código é o <code>config/nav2_params.yaml</code> e um launch próprio (<code>launch/navigation.launch.py</code>). Com o VSLAM ligado, o launch troca o frame global para <code>map</code> no planejador, no <code>bt_navigator</code> e no costmap global; o controlador e o costmap local ficam no <code>odom</code>.</p>
 
-<h3 id="cod-costmap">6.1 Costmaps: o /scan, a pegada e a inflação</h3>
+<h3 id="cod-costmap">7.1 Costmaps: o /scan, a pegada e a inflação</h3>
 <!-- trecho id="cod-costmap-t" arquivo="agrobot_webots/config/nav2_params.yaml" de="local_costmap:" ate="always_send_full_costmap: true" -->
 <ul class="notas">
 <li>{L:rolling_window: true..height: 4} Janela de 4 × 4 m que anda com o robô (o global é igual, com 24 × 24 m). Não há camada estática: os costmaps não usam a grade do VSLAM.</li>
@@ -435,7 +614,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <p class="liga"><span>No estudo</span> {E:costmaps}</p>
 
 <span id="no-planner"></span>
-<h3 id="cod-planner">6.2 Planejador: NavFn</h3>
+<h3 id="cod-planner">7.2 Planejador: NavFn</h3>
 <!-- trecho id="cod-planner-t" arquivo="agrobot_webots/config/nav2_params.yaml" de="planner_server:" ate="allow_unknown: true" -->
 <ul class="notas">
 <li>{L:use_astar: false} Dijkstra (função de navegação por propagação de onda) em vez de A*: com a janela de 24 m o custo é pequeno e o caminho é ótimo.</li>
@@ -444,7 +623,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <p class="liga"><span>No estudo</span> {E:no-planner}</p>
 
 <span id="no-controller"></span>
-<h3 id="cod-rpp">6.3 Controlador: Regulated Pure Pursuit</h3>
+<h3 id="cod-rpp">7.3 Controlador: Regulated Pure Pursuit</h3>
 <!-- trecho id="cod-rpp-t" arquivo="agrobot_webots/config/nav2_params.yaml" de="controller_server:" ate="max_robot_pose_search_dist: 10.0" -->
 <ul class="notas">
 <li>{L:required_movement_radius: 0.3..movement_time_allowance: 15.0} Verificador de progresso: se não andar 0,3 m em 15 s, falha.</li>
@@ -457,7 +636,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <p class="liga"><span>No estudo</span> {E:no-controller}</p>
 
 <span id="no-velsm"></span><span id="no-wpf"></span><span id="no-bt"></span>
-<h3 id="cod-velsm">6.4 bt_navigator, velocity_smoother e waypoint_follower</h3>
+<h3 id="cod-velsm">7.4 bt_navigator, velocity_smoother e waypoint_follower</h3>
 <!-- trecho id="cod-bt-t" arquivo="agrobot_webots/config/nav2_params.yaml" de="bt_navigator:" ate="wait_for_service_timeout: 1000" -->
 <ul class="notas">
 <li>{L:default_server_timeout: 1000} Cada nó da árvore de comportamento espera até 1 s o servidor aceitar o pedido. Com o padrão (20 ms) e o RTAB-Map pesando a CPU, o objetivo inteiro abortava.</li>
@@ -473,11 +652,11 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 
 <!-- ================================================================ -->
 <section id="c-seguranca">
-<h2>7. Camada de segurança</h2>
+<h2>8. Camada de segurança</h2>
 <p>Dois <code>collision_monitor</code> em série, entre quem comanda e as rodas: <code>/cmd_vel_raw → limite → /cmd_vel_limited → parada → /cmd_vel</code>. Eles não planejam nada: só reduzem ou cortam a velocidade pedida quando há pontos do <code>/scan</code> dentro de zonas que andam com o robô.</p>
 
 <span id="no-cmlim"></span>
-<h3 id="cod-cm-limit">7.1 collision_monitor_limit: lentidão e aproximação</h3>
+<h3 id="cod-cm-limit">8.1 collision_monitor_limit: lentidão e aproximação</h3>
 <!-- trecho id="cod-cm-limit-t" arquivo="agrobot_webots/config/collision_monitor.yaml" de="collision_monitor_limit:" ate="      topic: &quot;/scan&quot;" -->
 <ul class="notas">
 <li>{L:source_timeout: 1.0} Sem scan novo há 1 s, o robô para: se o LiDAR cair, nada anda.</li>
@@ -488,7 +667,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <p class="liga"><span>No estudo</span> {E:no-cmlim}</p>
 
 <span id="no-cm"></span>
-<h3 id="cod-cm-stop">7.2 collision_monitor: zona de parada que depende da velocidade</h3>
+<h3 id="cod-cm-stop">8.2 collision_monitor: zona de parada que depende da velocidade</h3>
 <!-- trecho id="cod-cm-stop-t" arquivo="agrobot_webots/config/collision_monitor.yaml" apos="# 2º nó: parada." de="collision_monitor:" ate="        theta_max: 10.0" -->
 <ul class="notas">
 <li>{L:cmd_vel_in_topic: /cmd_vel_limited} Recebe o comando já limitado pelo primeiro nó. É por isso que são dois nós: o <code>collision_monitor</code> escolhe a zona de parada pela velocidade que <b>recebe</b>.</li>
@@ -500,7 +679,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <p class="liga"><span>No estudo</span> {E:no-cmlim}</p>
 
 <span id="no-mux"></span>
-<h3 id="cod-mux">7.3 cmd_vel_mux: o operador tem prioridade</h3>
+<h3 id="cod-mux">8.3 cmd_vel_mux: o operador tem prioridade</h3>
 <!-- trecho id="cod-mux-t" arquivo="agrobot_webots/agrobot_webots/cmd_vel_mux.py" de="class MuxState:" ate="        return self.commands[source]" -->
 <ul class="notas">
 <li>{L:def fresh(self, source, now):..return last is not None and now - last <= self.timeouts[source]} Uma entrada só vale enquanto for recente.</li>
@@ -512,10 +691,10 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 
 <!-- ================================================================ -->
 <section id="c-missao">
-<h2>8. Missão, checagem e aquisição de dados</h2>
+<h2>9. Missão, checagem e aquisição de dados</h2>
 
 <span id="no-mission"></span>
-<h3 id="cod-wp-arquivo">8.1 Um caso de estudo em YAML e o yaw de cada waypoint</h3>
+<h3 id="cod-wp-arquivo">9.1 Um caso de estudo em YAML e o yaw de cada waypoint</h3>
 <!-- trecho id="cod-wp-caso4" arquivo="agrobot_webots/config/waypoints/caso4_olival_ida_volta.yaml" de="world: olive_grove.wbt" ate="{name: partida" -->
 <ul class="notas">
 <li>{L:world: olive_grove.wbt} O arquivo recusa rodar em outro mundo.</li>
@@ -528,11 +707,11 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 </ul>
 <p class="liga"><span>No estudo</span> {E:no-mission} · {E:varredura}</p>
 
-<h3 id="cod-wp-envio">8.2 Envio ao Nav2 e registro do erro</h3>
+<h3 id="cod-wp-envio">9.2 Envio ao Nav2 e registro do erro</h3>
 <!-- trecho id="cod-wp-envio-t" arquivo="agrobot_webots/agrobot_webots/waypoint_mission.py" de="    def try_start(self):" ate="future.add_done_callback(self.goal_response_callback)" -->
 <ul class="notas">
 <li>{L:if self.estimated_pose() is None:..if not self.client.server_is_ready():} Espera o TF do frame global e o Nav2 ativo (o timer tenta a cada segundo).</li>
-<li>{L:if not self.validate_mission():} Antes de mandar, confere todos os waypoints na grade (seção <a href="#cod-wpcheck">8.3</a>). Um ponto inválido cancela a missão.</li>
+<li>{L:if not self.validate_mission():} Antes de mandar, confere todos os waypoints na grade (seção <a href="#cod-wpcheck">9.3</a>). Um ponto inválido cancela a missão.</li>
 <li>{L:goal = FollowWaypoints.Goal()..future = self.client.send_goal_async(} Manda a lista inteira para a ação <code>FollowWaypoints</code> do <code>waypoint_follower</code>, no frame global (<code>map</code> com VSLAM).</li>
 </ul>
 <!-- trecho id="cod-wp-verdade" arquivo="agrobot_webots/agrobot_webots/waypoint_mission.py" de="    def ground_truth_callback(self, message):" ate="yaw_from_quaternion(t.transform.rotation))" -->
@@ -549,7 +728,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <p class="liga"><span>No estudo</span> {E:no-mission} · {E:no-wpf} · {E:metricas}</p>
 
 <span id="no-wpcheck"></span>
-<h3 id="cod-wpcheck">8.3 waypoint_check: o robô cabe, gira e chega?</h3>
+<h3 id="cod-wpcheck">9.3 waypoint_check: o robô cabe, gira e chega?</h3>
 <!-- trecho id="cod-wpcheck-pose" arquivo="agrobot_webots/agrobot_webots/waypoint_check.py" de="def pose_status(" ate="    return OK, None" -->
 <ul class="notas">
 <li>{L:if np.any(values >= grid.occupied):} Algum ponto da pegada (com folga) em célula ocupada: colide.</li>
@@ -569,7 +748,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <p class="liga"><span>No estudo</span> {E:wpcheck}</p>
 
 <span id="no-recorder"></span>
-<h3 id="cod-recorder">8.4 data_recorder: a pose de cada foto</h3>
+<h3 id="cod-recorder">9.4 data_recorder: a pose de cada foto</h3>
 <!-- trecho id="cod-recorder-pose" arquivo="agrobot_webots/agrobot_webots/data_recorder.py" de="    def estimated_pose(self, stamp):" ate="return back @ (world_position - origin), back @ world_rotation" -->
 <ul class="notas">
 <li>{L:transform = self.tf_buffer.lookup_transform(..self.frame, CAMERA_FRAME, Time.from_msg(stamp))} Pose estimada da câmera: o TF <code>map → data_camera_optical_frame</code> <b>no carimbo da imagem</b>, não o mais recente.</li>
@@ -584,7 +763,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 </ul>
 <p class="liga"><span>No estudo</span> {E:no-recorder}</p>
 
-<h3 id="cod-metricas">8.5 Métricas: ATE, erro máximo e yaw</h3>
+<h3 id="cod-metricas">9.5 Métricas: ATE, erro máximo e yaw</h3>
 <!-- trecho id="cod-metricas-t" arquivo="agrobot_webots/scripts/summarize_missions.py" de="def rms(values):" ate="'yaw máx.': max(yaw_errors) if yaw_errors else None," -->
 <ul class="notas">
 <li>{L:errors.append(math.hypot(ex - rx, ey - ry))} Erro de posição em cada linha da trajetória (5 Hz).</li>
@@ -597,10 +776,10 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 
 <!-- ================================================================ -->
 <section id="c-mundos">
-<h2>9. Os mundos: plantação e olival</h2>
+<h2>10. Os mundos: plantação e olival</h2>
 <p>Os dois mundos são <b>gerados por script</b> com semente fixa: o <code>.wbt</code> nunca é editado à mão, e rodar o script de novo dá o mesmo arquivo. Os parâmetros ficam no começo de cada script.</p>
 
-<h3 id="cod-mundos">9.1 plantation_field</h3>
+<h3 id="cod-mundos">10.1 plantation_field</h3>
 <!-- trecho id="cod-plantacao" arquivo="agrobot_webots/scripts/generate_plantation_field.py" de="# Terreno: grade de 18 x 16 m" ate="BRANCHES_PER_LANE = 1" -->
 <ul class="notas">
 <li>{L:ROW_COUNT = 6..PLANT_SPACING = 0.3} 6 fileiras de 9 m, a 1,8 m uma da outra (o robô tem 1,12 m de largura: sobram ~0,34 m de cada lado).</li>
@@ -610,7 +789,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 </ul>
 <p class="liga"><span>No estudo</span> {E:no-webots}</p>
 
-<h3 id="cod-olival">9.2 olive_grove</h3>
+<h3 id="cod-olival">10.2 olive_grove</h3>
 <!-- trecho id="cod-olival-t" arquivo="agrobot_webots/scripts/generate_olive_grove.py" de="SLOPE = 0.05" ate="BIG_ROCKS = 12" -->
 <ul class="notas">
 <li>{L:SLOPE = 0.05} Encosta para norte com declive máximo de 5%: é o que faz o robô escorregar de través (seção <a href="#cod-slope">4.4</a>).</li>
@@ -621,7 +800,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <p class="liga"><span>No estudo</span> {E:no-webots}</p>
 
 <div class="caixa cuidado"><span class="rot">Fora desta aba</span>
-<p>O SLAM por LiDAR 2D (slam_toolbox, {E:no-slam|seção 10.1 do estudo}), os pacotes do Gazebo e a arena ficam de fora: são legado e servem só de comparação nos resultados.</p>
+<p>O SLAM por LiDAR 2D (slam_toolbox, {E:no-slam|seção 11.1 do estudo}), os pacotes do Gazebo e a arena ficam de fora: são legado e servem só de comparação nos resultados.</p>
 </div>
 <p class="rodape">Os trechos são gerados por <code>site/gerar_codigo.py</code> a partir de <code>site/codigo_modelo.html</code> (onde ficam os comentários). Se o código mudar, rode <code>python3 site/gerar_codigo.py</code>: ele copia os trechos de novo e para com erro se algum texto de referência não existir mais.</p>
 </section>

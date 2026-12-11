@@ -7,7 +7,7 @@
   const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const NO = Object.fromEntries(window.NOS.map(n => [n.id, n]));
   // Nós com âncora #no-<id> na aba de código comentado (codigo_modelo.html).
-  const NOS_COM_CODIGO = new Set(['driver', 'sync', 'ekf', 'vo', 'slip', 'rtabmap', 'merge',
+  const NOS_COM_CODIGO = new Set(['driver', 'sync', 'ekf', 'vo', 'slip', 'rtabmap', 'merge', 'gnss', 'ekfgps',
     'planner', 'controller', 'velsm', 'wpf', 'bt', 'cm', 'cmlim', 'mux', 'mission', 'recorder']);
   const CAMADAS = [
     ['rotulos', 'Rótulos'], ['lidar', 'Raios do LiDAR de segurança'], ['lidar3d', 'Pontos do LiDAR 3D'],
