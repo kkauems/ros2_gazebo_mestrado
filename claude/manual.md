@@ -607,18 +607,42 @@ no mapa: só VSLAM (padrão, o GNSS gravado ao lado), só GNSS (`vslam:=false`) 
   principal na comparação dos três modos (tabela abaixo) e como a forma de tirar a deriva do
   VSLAM onde o céu está aberto.
 
-**Resultados (semente 101, `resultados/gnss_rtk/` nos arquivos do projeto):**
+**Comparação dos três modos** (`resultados/gnss_rtk/comparacao_modos/` nos arquivos do
+projeto; ATE = erro RMS da pose usada pelo Nav2 contra a verdadeira, sem alinhar; "alinhado" =
+depois de tirar a melhor rotação e translação, como o `evo --align`):
 
-| Rodada | VSLAM: ATE / máx. | GNSS (EKF global): ATE / máx. | GNSS depois de tirar a rotação do `map` | % fixo |
-|---|---|---|---|---|
-| Olival, caso 4, `gps:=true` (VSLAM dono) | 0,52 / 0,92 m | 0,07 / 0,14 m | 1,7 cm (máx. 5,8 cm) | 100 |
-| Plantação, caso 2, `gps:=true` (VSLAM dono) | 0,14 / 0,27 m | 0,18 / 0,28 m | 1,9 cm (máx. 6,8 cm) | 100 |
+| Mundo, caso | Modo | Sementes | Atingidos | ATE (m) | Erro máx. (m) | ATE alinhado (m) |
+|---|---|---|---|---|---|---|
+| Plantação, caso 2 | só VSLAM | 101, 102, 103 | 5, 5, 1 de 5 | 0,14 / 0,09 / 0,20 | 0,27 / 0,21 / 0,30 | 0,10 / 0,06 / 0,09 |
+| | só GNSS | 101, 102, 103 | 5, 5, 5 de 5 | 0,06 / 0,10 / 0,07 | 0,17 / 0,17 / 0,11 | 0,05 / 0,06 / 0,03 |
+| | GNSS + VSLAM | 101, 102, 103 | 5, 5, 5 de 5 | 0,06 / 0,07 / 0,07 | 0,14 / 0,14 / 0,12 | 0,04 / 0,05 / 0,03 |
+| Olival, caso 4 | só VSLAM | 101, 202 | 15, 15 de 15 | 0,52 / 0,63 | 0,92 / 1,63 | 0,16 / 0,29 |
+| | só GNSS | 101, 202 | 15, 15 de 15 | 0,23 / 0,23 | 0,41 / 0,44 | 0,02 / 0,04 |
+| | GNSS + VSLAM | 101 | 15 de 15 | 0,24 | 0,43 | 0,02 |
 
-- O ATE do GNSS no `map` é quase todo a rotação do alinhamento: 0,1° no olival (rodas
-  calibradas, rumo pelas fileiras) e 1,0° na plantação (rodas sem calibração), que a 11 m vira
-  ~0,2 m e deixa o GNSS pior que o VSLAM ali. Tirando a melhor rotação (como o `evo --align`),
-  sobram ~2 cm nos dois mundos. Ou seja: a posição do RTK é de centímetros, mas o `map` que nasce
-  na pose de partida herda o rumo da odometria dos primeiros 8 m. Ver "Yaw do `map`" acima.
+- **Os dois modos com GNSS** ficam com metade do erro do VSLAM sozinho na plantação e menos da
+  metade no olival, e não derivam com a distância. Na fusão, a pose só do VSLAM da mesma
+  rodada (colunas `vslam_*`) ficou em 0,10 a 0,14 m na plantação e 1,39 m (máx. 2,59 m) no
+  olival: é a deriva que o GNSS tirou.
+- **O que sobra com o GNSS é o rumo do `map`:** o alinhamento dos primeiros 8 m erra 0,2 a
+  0,8° (o trajeto do `odom` nesse trecho), e o `map` fica girado assim a missão toda; no
+  olival, 0,33° (igual nas três rodadas com GNSS, provavelmente o escorregamento lateral na
+  encosta nos primeiros 8 m) viram ~0,4 m no fundo da entrelinha, a 70 m da partida. Tirando
+  essa rotação, sobram 2 a 6 cm. É um erro de convenção, não de posição: o `map` é o frame da
+  partida, cujo rumo só a odometria conhece. Duas antenas (rumo de ~0,1°) ou waypoints em
+  latitude/longitude tirariam esse termo.
+- **Só GNSS e GNSS + VSLAM empatam** com o RTK fixo o tempo todo (as rotas não passam sob
+  copa). A fusão só faz diferença onde o RTK cai para flutuante: lá o filtro quase não se mexe
+  e o mapa segue o VSLAM, enquanto o só GNSS anda com erro de dezenas de centímetros (ver
+  "Sob a copa" abaixo).
+- **Só VSLAM, semente 103 da plantação:** o robô parou no waypoint 1 virado ~50° para a
+  fileira, com o controlador vendo colisão à frente, e só fechou o último. É uma parada da
+  navegação (como as da bateria final, seção 7), não da localização (ATE 0,20 m).
+- As rodadas com GNSS usam a chegada de 0,3 m e sem rumo (acima); a primeira da plantação
+  com cada modo GNSS (semente 101) ainda foi com 0,15 m e 0,3 rad e também fechou 5 de 5.
+- Antes da comparação (VSLAM dono, GNSS só gravado, semente 101): o EKF global do GNSS ficou
+  com 0,07 m no olival e 0,18 m na plantação (1° de rotação do `map`), e o RTK fixo, depois
+  de tirar a rotação, com ~2 cm nos dois mundos.
 - **Sob a copa** (percurso por baixo de uma oliveira, ao sul do tronco, onde o mapa prevê 7 a
   14 satélites): o RTK caiu para flutuante com 13 satélites e ficou assim por 5,9 m de percurso,
   com erro mediano de 46 cm (máx. 74 cm) na medida e 24 cm (máx. 42 cm) no EKF global (as rodas

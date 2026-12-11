@@ -398,7 +398,7 @@ window.ROTEIRO = [
   },
   {
     titulo: 'Resultados até aqui',
-    texto: '<p>Configuração oficial (EKF + VSLAM, ruído realista, LiDAR 3D e camada de segurança), 5 rodadas por caso, uma por semente de ruído:</p><ul><li><b>Plantação</b>: no caso 2, ATE de 0,10 m e o robô no alvo em todos os waypoints; no caso 3 (serpentina), 0,22 m e 91%.</li><li><b>Olival</b>: com o raio das rodas calibrado e o escorregamento pela IMU, o caso 4 foi de 0,91 para <b>0,41 m</b> de ATE (melhor nas 5 sementes) e o robô no alvo de 29% para 67% dos waypoints; no caso 5, 0,63 m.</li></ul><p>No 3D, a rodada do <b>SLAM por LiDAR</b> na comparação dos métodos (passo 3, outubro, sensores ideais): ele se perdeu nas fileiras repetitivas (ATE acima de 2 m, yaw errado em até 51°), e por isso veio a câmera. A aba Resultados tem as tabelas e a camada de segurança.</p>',
+    texto: '<p>Configuração oficial (EKF + VSLAM, ruído realista, LiDAR 3D e camada de segurança), 5 rodadas por caso, uma por semente de ruído:</p><ul><li><b>Plantação</b>: no caso 2, ATE de 0,10 m e o robô no alvo em todos os waypoints; no caso 3 (serpentina), 0,22 m e 91%.</li><li><b>Olival</b>: com o raio das rodas calibrado e o escorregamento pela IMU, o caso 4 foi de 0,91 para <b>0,41 m</b> de ATE (melhor nas 5 sementes) e o robô no alvo de 29% para 67% dos waypoints; no caso 5, 0,63 m.</li></ul><p><b>GNSS RTK</b> (três modos, mesma missão): na plantação, 0,06 a 0,10 m de ATE só com o GNSS ou com GNSS + VSLAM, contra 0,09 a 0,20 m só com o VSLAM; no olival, 0,23 a 0,24 m contra 0,52 a 0,63 m. O que sobra com o GNSS é a rotação do mapa (o rumo da partida); tirando ela, 2 a 6 cm.</p><p>No 3D, a rodada do <b>SLAM por LiDAR</b> na comparação dos métodos (passo 3, outubro, sensores ideais): ele se perdeu nas fileiras repetitivas (ATE acima de 2 m, yaw errado em até 51°), e por isso veio a câmera. A aba Resultados tem as tabelas e a camada de segurança.</p>',
     camera: 'cima', camadas: ['trilhas', 'fantasma'], destaque: [], no: 'slam', metodo: 'ekf+slam', mundo: 'plantacao', aba: 'resultados',
   },
   {
@@ -428,6 +428,7 @@ window.FUTURO = [
       ['Olival: rumo pelas fileiras, raio das rodas calibrado e escorregamento encosta abaixo pela IMU, validados em 5 sementes (30 rodadas)', 'caso 4: ATE de 0,91 para 0,41 m'],
       ['Mundos da plantação e do olival, gerados por script', 'plantation_field.wbt, olive_grove.wbt'],
       ['GNSS RTK como sensor principal: RTK fixo de ~1 cm, queda para flutuante sob as copas, e três modos de localização (só VSLAM, só GNSS, GNSS + VSLAM)', 'gps:=true (padrão), vslam:=false, gps_fusion:=true'],
+      ['Comparação dos três modos na plantação e no olival: com o GNSS, metade do erro do VSLAM sozinho ou menos', 'resultados/gnss_rtk/comparacao_modos'],
     ],
   },
   {
@@ -499,6 +500,19 @@ window.METODOS = {
 // Resultados atuais (claude/manual.md, seções 5 e 7; resultados/ nos arquivos
 // do projeto). Aparecem primeiro na aba Resultados.
 window.RESULTADOS_ATUAIS = [
+  {
+    titulo: 'GNSS RTK: comparação dos três modos de localização',
+    texto: 'Mesma missão em cada modo, ruído realista, uma rodada por semente (10/12): plantação com as sementes 101 a 103, olival com 101 e 202 (a fusão no olival, só a 101). <b>Só VSLAM</b>: o RTAB-Map corrige o mapa (o GNSS é só gravado). <b>Só GNSS</b>: o RTK no lugar do VSLAM. <b>GNSS + VSLAM</b>: o GNSS tira a deriva do mapa do VSLAM. Médias das rodadas; ATE sem alinhar as trajetórias; <b>alinhado</b> = depois de tirar a rotação do mapa, que vem do rumo da odometria nos primeiros 8 m (o GNSS de uma antena não dá rumo).',
+    cab: ['Caso', 'Modo', 'Atingidos', 'ATE (m)', 'Máx. (m)', 'Alinhado (m)'],
+    linhas: [
+      ['Caso 2: plantação (~26 m)', 'só VSLAM', '11/15', '0,14', '0,26', '0,08'],
+      ['', 'só GNSS', '15/15', '0,08', '0,15', '0,05'],
+      ['', 'GNSS + VSLAM', '15/15', '0,07', '0,13', '0,04'],
+      ['Caso 4: olival (~160 m)', 'só VSLAM', '30/30', '0,58', '1,28', '0,23'],
+      ['', 'só GNSS', '30/30', '0,23', '0,43', '0,03'],
+      ['', 'GNSS + VSLAM', '15/15', '0,24', '0,43', '0,02'],
+    ],
+  },
   {
     titulo: 'Bateria final na plantação (configuração oficial)',
     texto: 'EKF + VSLAM mapeando do zero, com ruído realista, LiDAR 3D e camada de segurança: 5 rodadas por caso, uma por semente de ruído (101 a 505), na nuvem, em 20/11. <b>ATE</b> = erro (RMS) da posição estimada ao longo de todo o percurso; <b>no alvo</b> = o robô estava de verdade a até 0,5 m do waypoint. Média ± desvio padrão.',
