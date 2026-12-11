@@ -50,7 +50,7 @@
     camadas: new Set(),
     partes: [],
     mundo: 'plantacao',
-    metodo: 'ekf+vslam',
+    metodo: 'vslam-gnss',
     t: 0,
     tocando: true,
     velocidade: 4,
@@ -459,9 +459,17 @@
   }
 
   // ------------------------------------------------------------ trajetos
-  // Plantação: rodadas reais do caso 2 (trajetorias.js).
+  // Rodadas reais (trajetorias.js): caso 2 na plantação, caso 4 no olival.
+  function trajetos(mundo = S.mundo) {
+    return (mundo === 'olival' ? window.TRAJETORIAS_OLIVAL : window.TRAJETORIAS) || {};
+  }
+
+  // Há rodada medida do método atual neste mundo? Sem ela (olival com um
+  // método só da plantação), o robô segue a rota ideal.
+  function medido() { return !!trajetos()[S.metodo]; }
+
   function amostra(metodo, t) {
-    const a = window.TRAJETORIAS[metodo].amostras;
+    const a = trajetos()[metodo].amostras;
     if (t <= a[0][0]) return a[0];
     if (t >= a[a.length - 1][0]) return a[a.length - 1];
     let lo = 0, hi = a.length - 1;
@@ -481,8 +489,8 @@
     return r;
   }
 
-  // Olival: rota do caso 4 com velocidade constante, giro no lugar e
-  // parada de 3 s em cada waypoint (o 3D não tem trajetória medida do olival).
+  // Olival sem rodada medida: rota do caso 4 com velocidade constante, giro
+  // no lugar e parada de 3 s em cada waypoint.
   function rotaOlival() {
     const seg = [];
     let x = 0, y = 0, yaw = 0, t = 0;
@@ -516,13 +524,13 @@
   }
 
   function duracao() {
-    if (S.mundo === 'olival') return S.rotaOlival.fim;
-    const a = window.TRAJETORIAS[S.metodo].amostras;
+    if (!medido()) return S.rotaOlival.fim;
+    const a = trajetos()[S.metodo].amostras;
     return a[a.length - 1][0];
   }
 
   function poseAtual() {
-    return S.mundo === 'olival' ? poseOlival(S.t) : amostra(S.metodo, S.t);
+    return medido() ? amostra(S.metodo, S.t) : poseOlival(S.t);
   }
 
   // ------------------------------------------------------------- camadas
@@ -530,7 +538,7 @@
     if (S.trilhas) { S.mundoG.remove(S.trilhas.g); }
     const g = new T.Group();
     let verdade, estimada = null, tempos;
-    if (S.mundo === 'olival') {
+    if (!medido()) {
       const pts = [];
       tempos = [];
       for (let t = 0; t <= S.rotaOlival.fim; t += 1) {
@@ -540,10 +548,12 @@
       }
       verdade = faixa(pts, 0.12, COR.verdade, 0.04);
     } else {
-      const a = window.TRAJETORIAS[S.metodo].amostras;
+      const a = trajetos()[S.metodo].amostras;
+      // No olival (160 m) a faixa fina some na vista de cima.
+      const larg = S.mundo === 'olival' ? 0.3 : 0.12;
       tempos = a.map(r => r[0]);
-      verdade = faixa(a.map(r => [r[4], r[5]]), 0.12, COR.verdade, 0.035);
-      estimada = faixa(a.map(r => [r[1], r[2]]), 0.12, COR[S.metodo], 0.045);
+      verdade = faixa(a.map(r => [r[4], r[5]]), larg, COR.verdade, 0.035);
+      estimada = faixa(a.map(r => [r[1], r[2]]), larg, COR[S.metodo], 0.045);
       g.add(estimada);
     }
     g.add(verdade);
@@ -1092,7 +1102,7 @@
     tr.verdade.geometry.setDrawRange(0, Math.max(0, n - 1) * 6);
     if (tr.estimada) tr.estimada.geometry.setDrawRange(0, Math.max(0, n - 1) * 6);
     // Fantasma: onde o método acha que o robô está.
-    const temEst = S.mundo === 'plantacao';
+    const temEst = medido();
     S.fantasma.g.visible = on('fantasma') && temEst;
     if (temEst) {
       S.fantasma.g.position.set(ex, ey, 0.08);
@@ -1147,5 +1157,7 @@
     irParaTempo(t) { S.t = t; S.poseAnterior = null; },
     mundo() { return S.mundo; },
     metodo() { return S.metodo; },
+    // Métodos com rodada medida no mundo (para o seletor).
+    metodosDoMundo(mundo) { return Object.keys(trajetos(mundo)); },
   };
 })();

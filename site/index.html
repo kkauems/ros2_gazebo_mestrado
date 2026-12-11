@@ -42,17 +42,19 @@
           </label>
           <label class="campo" id="campo-metodo">Localização
             <select id="sel-metodo">
-              <option value="ekf+vslam">EKF + VSLAM (oficial)</option>
-              <option value="ekf">Só EKF (rodas + IMU)</option>
-              <option value="ekf+slam">EKF + SLAM LiDAR (comparação)</option>
-              <optgroup label="GNSS RTK (dez., com ruído)">
-                <option value="vslam-gnss">Só VSLAM no map</option>
+              <optgroup label="Atual (dez., ruído realista)">
+                <option value="vslam-gnss">Só VSLAM (oficial)</option>
                 <option value="gnss">Só GNSS RTK</option>
                 <option value="gnss+vslam">GNSS + VSLAM</option>
               </optgroup>
+              <optgroup label="Histórico: passo 3 (out., sensores ideais)">
+                <option value="ekf+vslam">EKF + VSLAM</option>
+                <option value="ekf">Só EKF (rodas + IMU)</option>
+                <option value="ekf+slam">EKF + SLAM LiDAR</option>
+              </optgroup>
             </select>
           </label>
-          <p id="nota-olival" class="nota" hidden>Rota do caso 4 (ida e volta, ~160 m): o robô segue a rota ideal, sem a pose estimada.</p>
+          <p id="nota-olival" class="nota" hidden>Caso 4 (ida e volta, ~160 m), semente 202. O passo 3 só tem rodadas da plantação.</p>
           <div class="cams" role="group" aria-label="Câmera">
             <button data-camera="geral">Robô</button>
             <button data-camera="sensores">Sensores</button>

@@ -1215,8 +1215,10 @@ navegador ─WebSocket 9090─► rosbridge ─► /cmd_vel_teleop ─► cmd_ve
 Página para apresentações e para entender o projeto: o robô em 3D (medidas do
 `agrobot.proto` e a malha do chassi), os sensores com o que cada um vê, os nós ROS 2
 num grafo (o que entra, o que sai, por quê, onde age no robô), um roteiro de
-apresentação, os resultados (as baterias atuais e o teste da camada de segurança e, como
-histórico, o passo 3 e a comparação com ruído) e os próximos passos.
+apresentação, os resultados e os próximos passos. A aba Resultados mostra primeiro os da
+configuração atual (comparação dos três modos de localização, correções do olival e camada de
+segurança) e, separado sob "Histórico", os de configurações anteriores (passo 3, ruído antes do
+LiDAR 3D e a bateria de 20/11 só com o VSLAM na plantação).
 
 - **Abrir:** dois cliques em `site/index.html`. No Windows, pelo Explorer em `\\wsl$\`
   (distro → pasta do projeto → `site`), ou copie a pasta `site/` para o Windows. Não precisa
@@ -1227,11 +1229,12 @@ histórico, o passo 3 e a comparação com ruído) e os próximos passos.
   uma vez em Settings → Pages → Source: **GitHub Actions**.
 - **No uso:** setas ← → passam o roteiro, espaço pausa, `g` alterna 3D e grafo, `p` esconde
   o painel. Clicar numa parte do robô mostra os nós que a usam.
-- **A missão na plantação é a real:** as rodadas do caso 2 (uma por método) vêm dos CSVs
-  do passo 3 (outubro, sensores ideais) e, no grupo "GNSS RTK" do seletor Localização, dos
-  três modos de localização no `map` (dezembro, ruído realista, semente 101: só VSLAM, só
-  GNSS, GNSS + VSLAM); a trilha verde é a pose verdadeira, a colorida é a estimada. No olival o robô só segue a rota do caso 4, sem pose estimada: o 3D não usa as
-  rodadas medidas do olival, que estão na aba Resultados.
+- **As missões no 3D são rodadas reais:** a trilha verde é a pose verdadeira, a colorida é a
+  estimada. No seletor Localização, o grupo "Atual" tem os três modos de localização no `map`
+  (dezembro, ruído realista: só VSLAM, só GNSS, GNSS + VSLAM), na plantação (caso 2, semente
+  101) e no olival (caso 4, semente 202, a única com os três modos). O grupo "Histórico" tem
+  as rodadas do passo 3 (outubro, sensores ideais), que só existem na plantação; no olival
+  essas opções ficam desabilitadas. O padrão é o só VSLAM, a localização oficial.
 - **Mudar textos** (nós, roteiro, próximos passos, resultados): `site/js/dados.js`.
 - **Estudo dos algoritmos (`site/estudo.html`):** página de texto, para a defesa, com o
   algoritmo de cada nó (equações, parâmetros usados, por que foi escolhido, resultados e
@@ -1252,8 +1255,8 @@ histórico, o passo 3 e a comparação com ruído) e os próximos passos.
   script**; se um texto de referência sumiu, ele para com erro dizendo qual (ajuste o modelo).
   Edite os comentários no modelo, nunca no `codigo.html`.
 - **Se o chassi ou as rodadas mudarem:** `python3 site/gerar_dados.py <pastas dos CSVs>`
-  regenera `js/malha_chassi.js` e `js/trajetorias.js` (as rodadas ficam em `RUNS`, no próprio
-  script; o navegador não deixa uma página
+  regenera `js/malha_chassi.js` e `js/trajetorias.js` (as rodadas ficam em `RUNS`, plantação,
+  e `RUNS_OLIVAL`, no próprio script; o navegador não deixa uma página
   aberta do disco ler outros arquivos, por isso os dados vão embutidos em `.js`).
 
 ## 10. Legado e comparação
