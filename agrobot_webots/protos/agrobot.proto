@@ -218,6 +218,36 @@ PROTO agrobot [
           }
         ]
       }
+      # Antena do receptor GNSS RTK (multibanda, como a u-blox ANN-MB com o
+      # ZED-F9P), num suporte acima do LiDAR 3D: o ponto mais alto do robô
+      # (~1,12 m do chão), com o céu livre do próprio robô e acima do milho na
+      # maior parte do céu. Centro de fase a 0,88 m do base_link (gnss_link do
+      # URDF). O GPS do Webots dá a posição verdadeira (accuracy 0): o erro e
+      # o estado RTK (fixo, flutuante, autônomo) vêm do agrobot_driver
+      # (gnss_model.py). Só é ligado com gps:=true. Os raios do LiDAR 3D (até
+      # +15 graus a partir de 0,80 m) passam abaixo da antena.
+      GPS {
+        translation 0 0 0.88
+        name "gnss"
+        children [
+          Pose {
+            translation 0 0 -0.008
+            children [
+              Shape {
+                appearance PBRAppearance {
+                  baseColor 0.9 0.9 0.88
+                  roughness 0.7
+                  metalness 0
+                }
+                geometry Cylinder {
+                  height 0.022
+                  radius 0.045
+                }
+              }
+            ]
+          }
+        ]
+      }
       # Mastro da câmera de aquisição e do LiDAR 3D, da travessa do topo do
       # quadro até a base do LiDAR 3D, passando pelo corpo da câmera; fica atrás do corpo (y < 0), fora da imagem dela, e
       # atrás do plano da imagem da câmera RGB-D (x < 0,45 m).

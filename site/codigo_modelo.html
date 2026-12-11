@@ -538,7 +538,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <!-- trecho id="cod-wp-verdade" arquivo="agrobot_webots/agrobot_webots/waypoint_mission.py" de="    def ground_truth_callback(self, message):" ate="yaw_from_quaternion(t.transform.rotation))" -->
 <ul class="notas">
 <li>{L:if self.truth_origin is None:..self.truth = (c * dx + s * dy, -s * dx + c * dy, wrap_angle(yaw - yaw0))} A pose verdadeira (Supervisor do Webots) é levada ao <b>frame da partida</b>: translada pela origem e gira por \(-\psi_0\). É o mesmo frame em que <code>odom</code> e <code>map</code> nascem, então os dois são comparáveis sem alinhamento.</li>
-<li>{L:def estimated_pose(self):..self.frame, self.robot_frame, Time())} A pose estimada é o TF <code>map → base_link</code> (com VSLAM): a composição de <code>map → odom</code> (RTAB-Map) e <code>odom → base_link</code> (EKF).</li>
+<li>{L:def estimated_pose(self, frame=None):..frame or self.frame, self.robot_frame, Time())} A pose estimada é o TF <code>map → base_link</code>: a composição de <code>map → odom</code> (RTAB-Map, ou o GNSS sem VSLAM) e <code>odom → base_link</code> (EKF). Na fusão, o mesmo método lê também <code>map_vslam → base_link</code>, a pose só do VSLAM, para comparar.</li>
 </ul>
 <!-- trecho id="cod-wp-registro" arquivo="agrobot_webots/agrobot_webots/waypoint_mission.py" de="    def make_record(self, index):" ate="        return row" -->
 <ul class="notas">
@@ -585,10 +585,10 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <p class="liga"><span>No estudo</span> {E:no-recorder}</p>
 
 <h3 id="cod-metricas">8.5 Métricas: ATE, erro máximo e yaw</h3>
-<!-- trecho id="cod-metricas-t" arquivo="agrobot_webots/scripts/summarize_missions.py" de="def summarize(waypoints_path):" ate="'yaw máx.': max(yaw_errors) if yaw_errors else None," -->
+<!-- trecho id="cod-metricas-t" arquivo="agrobot_webots/scripts/summarize_missions.py" de="def rms(values):" ate="'yaw máx.': max(yaw_errors) if yaw_errors else None," -->
 <ul class="notas">
 <li>{L:errors.append(math.hypot(ex - rx, ey - ry))} Erro de posição em cada linha da trajetória (5 Hz).</li>
-<li>{L:ate = math.sqrt(sum(e * e for e in errors) / len(errors))} \(\text{ATE} = \sqrt{\tfrac1N \sum_k \lVert \hat p_k - p_k \rVert^2}\), <b>sem alinhamento</b> de Horn/Umeyama: as duas trajetórias já começam no frame da partida, e o erro de rumo inicial conta.</li>
+<li>{L:return math.sqrt(sum(e * e for e in values) / len(values))} \(\text{ATE} = \sqrt{\tfrac1N \sum_k \lVert \hat p_k - p_k \rVert^2}\), <b>sem alinhamento</b> de Horn/Umeyama: as duas trajetórias já começam no frame da partida, e o erro de rumo inicial conta.</li>
 <li>{L:diff = yaws[0] - yaws[1]..math.atan2(math.sin(diff), math.cos(diff))} Diferença de ângulos sempre embrulhada em \((-\pi, \pi]\).</li>
 </ul>
 <p>O <code>estatistica_bateria.py</code> usa este resumo e calcula, por caso, média e desvio padrão das rodadas com sementes diferentes, mais as paradas e o "no alvo" (robô de verdade a até 0,5 m do alvo).</p>

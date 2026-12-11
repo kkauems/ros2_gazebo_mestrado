@@ -1,9 +1,13 @@
 import array
 import ctypes
+import json
 import math
 import os
 import time
 
+from agrobot_webots import geodesy
+from agrobot_webots.gnss_model import (canopy_from_tree, FIX, FLOAT, NONE,
+                                       RtkReceiver, VERTICAL_FACTOR)
 from agrobot_webots.sensor_noise import random_seed, SensorNoise
 import numpy as np
 import rclpy
@@ -13,7 +17,8 @@ from nav_msgs.msg import Odometry
 from rclpy.qos import qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
 from rosgraph_msgs.msg import Clock
 from sensor_msgs.msg import (CameraInfo, Image, Imu, JointState, LaserScan,
-                             PointCloud2, PointField)
+                             NavSatFix, NavSatStatus, PointCloud2, PointField)
+from std_msgs.msg import String
 from std_srvs.srv import SetBool
 from tf2_ros import TransformBroadcaster
 
@@ -53,6 +58,21 @@ DATA_CAMERA_IMAGE_TOPIC = '/data_camera/image_raw'
 DATA_CAMERA_INFO_TOPIC = '/data_camera/camera_info'
 DATA_CAMERA_ENABLE_SERVICE = '/data_camera/enable'
 DATA_CAMERA_LOG_PERIOD = 60.0
+
+# Receptor GNSS RTK (gps:=true): o GPS do Webots dá a posição verdadeira da
+# antena em latitude/longitude (WorldInfo.gpsCoordinateSystem "WGS84"); o
+# erro e o estado da solução (fixo, flutuante, autônomo) vêm do gnss_model.
+GNSS_DEVICE = 'gnss'
+GNSS_FRAME = 'gnss_link'
+GNSS_FIX_TOPIC = '/gps/fix'
+GNSS_STATE_TOPIC = '/gps/rtk_state'
+# Semente do GNSS a partir da do ruído: outra sequência, mesma repetição.
+GNSS_SEED_OFFSET = 7919
+# Antena no base_link (GPS do agrobot.proto, gnss_link do URDF).
+GNSS_ANTENNA_OFFSET = (0.0, 0.0, 0.88)
+GNSS_SERVICES = (NavSatStatus.SERVICE_GPS | NavSatStatus.SERVICE_GLONASS
+                 | NavSatStatus.SERVICE_COMPASS
+                 | NavSatStatus.SERVICE_GALILEO)
 
 
 def quaternion_from_matrix(m):
@@ -241,6 +261,7 @@ class AgrobotDriver:
                            if hasattr(self.robot, 'getSelf') else None)
         self.init_vslam_camera(properties)
         self.init_data_camera(properties)
+        self.init_gnss(properties)
 
         self.x = 0.0
         self.y = 0.0
@@ -325,6 +346,18 @@ class AgrobotDriver:
             self.node.get_logger().warn(
                 f'{DATA_CAMERA_DEVICE} não existe no robô; a câmera de '
                 'aquisição fica desligada.')
+        if self.gnss_period_ms > 0:
+            self.gnss_publisher = self.node.create_publisher(
+                NavSatFix, GNSS_FIX_TOPIC, 10)
+            self.gnss_state_publisher = self.node.create_publisher(
+                String, GNSS_STATE_TOPIC, 10)
+            self.node.get_logger().info(
+                f'GNSS RTK a cada {self.gnss_period_ms} ms em {GNSS_FIX_TOPIC}'
+                f' ({len(self.gnss_canopies)} copas no mundo; degradação '
+                f'pelas copas {"ligada" if self.rtk.degradation else "desligada"}'
+                f'{", ideal" if self.rtk.ideal else ""}).')
+        elif self.gnss_warning:
+            self.node.get_logger().warn(self.gnss_warning)
         if self.noise is not None:
             self.node.get_logger().info(
                 'Sensores com ruído (IMU, encoders, LiDARs e câmera RGB-D), '
@@ -366,6 +399,70 @@ class AgrobotDriver:
         self.lidar3d_cost = 0.0
         self.lidar3d_count = 0
         self.lidar3d_next_log = LIDAR3D_LOG_PERIOD
+
+    def init_gnss(self, properties):
+        """
+        Liga o receptor GNSS RTK (gnssPeriod 0, o padrão, desliga; o
+        simulation.launch.py troca com gps:=true).
+
+        As copas das oliveiras do mundo (nós OliveTree) são lidas pelo
+        Supervisor uma vez: elas obstruem os satélites virtuais do
+        gnss_model.
+        """
+        self.gnss_period_ms = 0
+        self.gnss_warning = ''
+        period = self.period_property(properties, 'gnssPeriod', 0)
+        if period == 0:
+            return
+        self.gnss = self.robot.getDevice(GNSS_DEVICE)
+        if self.gnss is None:
+            self.gnss_warning = (f'{GNSS_DEVICE} não existe no robô; o GNSS '
+                                 'fica desligado.')
+            return
+        if self.gnss.getCoordinateSystem() != self.gnss.WGS84:
+            self.gnss_warning = (
+                'O mundo não tem referência geográfica (WorldInfo.'
+                'gpsCoordinateSystem "WGS84" e gpsReference); o GNSS fica '
+                'desligado. Só a plantação e o olival têm.')
+            return
+        self.gnss_canopies = self.read_canopies()
+        degradation = properties.get(
+            'gnssDegradation', 'true').strip().lower() == 'true'
+        if self.noise is not None:
+            self.rtk = RtkReceiver(self.noise.seed + GNSS_SEED_OFFSET,
+                                   self.gnss_canopies,
+                                   degradation=degradation)
+        else:
+            # Sensores ideais (sensor_noise:=false): sempre fixo, sem erro.
+            self.rtk = RtkReceiver(0, ideal=True)
+        # Nó da antena no mundo (Supervisor), para a posição verdadeira dela
+        # na obstrução das copas. A API Python pede a etiqueta do device.
+        tag = getattr(self.gnss, '_tag', None)
+        self.gnss_node = (self.robot.getFromDevice(tag)
+                          if tag is not None
+                          and hasattr(self.robot, 'getFromDevice') else None)
+        self.gnss.enable(period)
+        self.gnss_period_ms = period
+        self.gnss_enable_ms = round(self.robot.getTime() * 1000.0)
+        self.gnss_state = None
+
+    def read_canopies(self):
+        """Elipsoides das copas (gnss_model.canopy_from_tree) do mundo."""
+        if not hasattr(self.robot, 'getRoot'):
+            return []
+        children = self.robot.getRoot().getField('children')
+        canopies = []
+        for i in range(children.getCount()):
+            node = children.getMFNode(i)
+            if node is None or node.getTypeName() != 'OliveTree':
+                continue
+            x, y, z = node.getField('translation').getSFVec3f()
+            canopies.append(canopy_from_tree(
+                x, y, z,
+                node.getField('height').getSFFloat(),
+                node.getField('trunkHeight').getSFFloat(),
+                node.getField('crownRadius').getSFFloat()))
+        return canopies
 
     def init_vslam_camera(self, properties):
         # O Ros2Camera e o Ros2RangeFinder do webots_ros2_driver carimbam com
@@ -551,6 +648,11 @@ class AgrobotDriver:
             if (elapsed >= 2 * self.vslam_period_ms
                     and elapsed % self.vslam_period_ms == 0):
                 self.publish_vslam_camera(now, stamp)
+        if self.gnss_period_ms > 0:
+            elapsed = round(now * 1000.0) - self.gnss_enable_ms
+            if (elapsed >= 2 * self.gnss_period_ms
+                    and elapsed % self.gnss_period_ms == 0):
+                self.publish_gnss(stamp)
         if self.data_enabled:
             elapsed = round(now * 1000.0) - self.data_enable_ms
             if (elapsed >= 2 * self.data_period_ms
@@ -679,6 +781,63 @@ class AgrobotDriver:
             twist.y = rotation[1] * v[0] + rotation[4] * v[1] + rotation[7] * v[2]
             twist.z = rotation[2] * v[0] + rotation[5] * v[1] + rotation[8] * v[2]
         self.ground_truth_publisher.publish(message)
+
+    def publish_gnss(self, stamp):
+        """
+        /gps/fix (NavSatFix) com o erro do estado RTK e /gps/rtk_state
+        (JSON: estado, satélites visíveis e travados).
+
+        O erro (em metros, E e N) entra pela mesma projeção UTM que o Webots
+        usa (geodesy.offset). Sem sinal, sai NO_FIX sem posição.
+        """
+        latitude, longitude, altitude = self.gnss.getValues()
+        if any(math.isnan(v) for v in (latitude, longitude, altitude)):
+            return
+        if self.gnss_node is not None:
+            antenna = np.array(self.gnss_node.getPosition())
+        else:
+            # Sem o nó: base_link + rotação * posição da antena no robô.
+            rotation = np.array(self.robot_node.getOrientation()).reshape(3, 3)
+            antenna = (np.array(self.robot_node.getPosition())
+                       + rotation @ np.array(GNSS_ANTENNA_OFFSET))
+        state, error, std = self.rtk.step(self.gnss_period_ms / 1000.0,
+                                          antenna)
+        message = NavSatFix()
+        message.header.stamp = stamp
+        message.header.frame_id = GNSS_FRAME
+        message.status.service = GNSS_SERVICES
+        if state == NONE:
+            message.status.status = NavSatStatus.STATUS_NO_FIX
+            message.latitude = message.longitude = math.nan
+            message.altitude = math.nan
+            message.position_covariance_type = (
+                NavSatFix.COVARIANCE_TYPE_UNKNOWN)
+        else:
+            # Fixo e flutuante são RTK (correção da base); a diferença está
+            # na covariância e no /gps/rtk_state, como nos drivers reais.
+            message.status.status = (
+                NavSatStatus.STATUS_GBAS_FIX if state in (FIX, FLOAT)
+                else NavSatStatus.STATUS_FIX)
+            message.latitude, message.longitude = geodesy.offset(
+                latitude, longitude, float(error[0]), float(error[1]))
+            message.altitude = altitude + float(error[2])
+            variance = std * std
+            message.position_covariance = [
+                variance, 0.0, 0.0, 0.0, variance, 0.0,
+                0.0, 0.0, variance * VERTICAL_FACTOR ** 2]
+            message.position_covariance_type = (
+                NavSatFix.COVARIANCE_TYPE_DIAGONAL_KNOWN)
+        self.gnss_publisher.publish(message)
+        self.gnss_state_publisher.publish(String(data=json.dumps({
+            'estado': state, 'visiveis': self.rtk.visible,
+            'travados': self.rtk.locked})))
+        if state != self.gnss_state:
+            if self.gnss_state is not None:
+                self.node.get_logger().info(
+                    f'RTK: {self.gnss_state} -> {state} '
+                    f'({self.rtk.visible} satélites visíveis, '
+                    f'{self.rtk.locked} travados)')
+            self.gnss_state = state
 
     def publish_joint_states(self, stamp):
         sensors = [

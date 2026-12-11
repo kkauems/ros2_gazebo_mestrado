@@ -123,6 +123,14 @@ ROBOT_HEIGHT = 0.26
 EXTERNPROTO = 'https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects'
 
 
+# Referência geográfica do mundo (origem x = y = 0), para o GPS do Webots dar
+# latitude/longitude (receptor GNSS RTK, gps:=true): Vilarinho dos Galegos
+# (Mogadouro), o olival de referência do mundo, a ~600 m de altitude (início
+# do percurso PR6 do município). O Webots projeta o mundo em UTM a partir
+# daqui (fuso 29): x é o leste e y o norte.
+GPS_REFERENCE = '41.266270 -6.625683 600'
+
+
 def smoothstep(edge0, edge1, value):
     """Rampa suave de 0 (em edge0) a 1 (em edge1)."""
     t = min(max((value - edge0) / (edge1 - edge0), 0.0), 1.0)
@@ -833,6 +841,8 @@ WorldInfo {{
     "Olival tradicional em encosta suave (oliveiras em grade de 7 m, solo pedregoso)"
   ]
   title "olive_grove"
+  gpsCoordinateSystem "WGS84"
+  gpsReference {GPS_REFERENCE}
   contactProperties [
     ContactProperties {{
       material1 "soil"

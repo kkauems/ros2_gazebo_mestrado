@@ -17,6 +17,8 @@ WorldInfo {
     "Plantacao com terreno nao estruturado (fileiras, camalhoes, torroes, pedras e galhos)"
   ]
   title "plantation_field"
+  gpsCoordinateSystem "WGS84"
+  gpsReference 41.800000 -6.770000 680
   contactProperties [
     ContactProperties {
       material1 "soil"

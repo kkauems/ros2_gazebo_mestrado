@@ -133,6 +133,47 @@ Visualization Manager:
           Scale: 20
         Orientation:
           Value: false
+    # GNSS RTK (gps:=true): a estimativa do EKF global com o GNSS (verde) e as
+    # medidas do GNSS no map (pontos). Sem gps:=true ficam vazios.
+    - Class: rviz_default_plugins/Odometry
+      Name: GNSS EKF
+      Enabled: true
+      Topic:
+        Value: /odometry/gps
+      Keep: 100
+      Position Tolerance: 0.1
+      Angle Tolerance: 0.1
+      Shape:
+        Value: Arrow
+        Color: 0; 200; 80
+        Alpha: 1
+        Shaft Length: 0.4
+        Shaft Radius: 0.03
+        Head Length: 0.12
+        Head Radius: 0.06
+      Covariance:
+        Value: false
+    - Class: rviz_default_plugins/Odometry
+      Name: GNSS medidas
+      Enabled: false
+      Topic:
+        Value: /gps/odometry
+      Keep: 300
+      Position Tolerance: 0.05
+      Angle Tolerance: 10
+      Shape:
+        Value: Axes
+        Axes Length: 0.1
+        Axes Radius: 0.02
+      Covariance:
+        Value: true
+        Position:
+          Value: true
+          Color: 0; 200; 80
+          Alpha: 0.3
+          Scale: 1
+        Orientation:
+          Value: false
     # Waypoints da missão (waypoint_mission): laranja pendente, azul atual,
     # verde atingido, vermelho perdido.
     - Class: rviz_default_plugins/MarkerArray

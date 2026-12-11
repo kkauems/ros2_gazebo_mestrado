@@ -12,6 +12,7 @@ window.PARTES = {
   rgbd: 'Câmera RGB-D (VSLAM)',
   camdados: 'Câmera RGB de aquisição',
   imu: 'IMU',
+  gnss: 'GNSS RTK',
 };
 
 // Grupos de nós (cores no grafo e na lista).
@@ -38,17 +39,17 @@ window.NOS = [
     saidas: ['leituras dos sensores, pose verdadeira (Supervisor)'],
     porque: 'Roda bem no Windows, onde o Kauê trabalha; o Gazebo ficou como versão antiga.',
     arquivo: 'agrobot_webots/worlds/*.wbt, protos/agrobot.proto',
-    partes: ['chassi', 'rodas', 'lidar', 'lidar3d', 'rgbd', 'camdados', 'imu'], camadas: [],
+    partes: ['chassi', 'rodas', 'lidar', 'lidar3d', 'rgbd', 'camdados', 'imu', 'gnss'], camadas: [],
   },
   {
     id: 'driver', nome: 'agrobot_driver', grupo: 'sim', x: 220, y: 284, h: 104,
     pacote: 'agrobot_webots (plugin do webots_ros2_driver)', quando: 'sempre',
     faz: 'A ponte entre o Webots e o ROS 2. A cada passo de 32 ms converte <code>/cmd_vel</code> em velocidade das 4 rodas e publica todos os sensores com o tempo da simulação. Antes de publicar, aplica o erro de sensores reais de baixo custo (sensor_noise:=true, padrão).',
     entradas: ['/cmd_vel'],
-    saidas: ['/clock', '/wheel/odom', '/imu/data', '/scan', '/lidar3d/points', '/joint_states', '/vslam_camera/*', '/data_camera/*', '/ground_truth/odom'],
+    saidas: ['/clock', '/wheel/odom', '/imu/data', '/scan', '/lidar3d/points', '/gps/fix', '/gps/rtk_state', '/joint_states', '/vslam_camera/*', '/data_camera/*', '/ground_truth/odom'],
     porque: 'Os publicadores do webots_ros2_driver carimbavam com o relógio do nó (parado ou atrasado): o Nav2 descartava os scans e o RTAB-Map não casava cor com profundidade. Aqui tudo sai com robot.getTime(). O ruído (IMU que deriva, encoders, LiDARs, profundidade) vem de datasheets: sem ele a IMU era perfeita e favorecia o EKF. Se o /cmd_vel parar por 1 s, o robô para.',
     arquivo: 'agrobot_webots/agrobot_webots/agrobot_driver.py, sensor_noise.py',
-    partes: ['rodas', 'lidar', 'lidar3d', 'rgbd', 'camdados', 'imu'], camadas: ['lidar', 'lidar3d'],
+    partes: ['rodas', 'lidar', 'lidar3d', 'rgbd', 'camdados', 'imu', 'gnss'], camadas: ['lidar', 'lidar3d'],
   },
   {
     id: 'cm', nome: 'collision_monitor', grupo: 'seg', x: 220, y: 470,
@@ -136,6 +137,26 @@ window.NOS = [
     porque: 'Usa a odometria do EKF (sem odometria visual, economiza CPU). Fechamento só por proximidade: as entrelinhas são iguais para a câmera e para o LiDAR. Cada fechamento é conferido por ICP ponto-a-plano com a nuvem 3D (chão, troncos, copas, relevo), que pode corrigir até 0,3 m, e pela otimização robusta (Vertigo).',
     arquivo: 'config/rtabmap.yaml',
     partes: ['rgbd', 'lidar3d'], camadas: ['rgbd', 'lidar3d', 'trilhas'], metodo: 'ekf+vslam',
+  },
+  {
+    id: 'gnss', nome: 'gnss_localizer', grupo: 'loc', x: 420, y: 480,
+    pacote: 'agrobot_webots', quando: 'gps:=true (padrão, plantação e olival)',
+    faz: 'Leva o GNSS RTK para o mapa. Converte latitude e longitude em UTM, alinha com o mapa pelo trajeto dos primeiros 8 m com RTK fixo e desconta o braço de alavanca da antena (0,88 m acima, com a inclinação). Publica a posição em <code>/gps/odometry</code> e, conforme o modo, a correção do mapa no TF.',
+    entradas: ['/gps/fix', '/imu/data', '/odom', '/odometry/gps'],
+    saidas: ['/gps/odometry, /gps/yaw', 'só GNSS: TF map → odom', 'GNSS + VSLAM: TF map → map_vslam'],
+    porque: 'Faz o papel do navsat_transform, que precisa de bússola ou de duas antenas para o rumo: o robô não tem nenhum dos dois. Três modos: <b>só VSLAM</b> (padrão, o GNSS só é gravado para comparar), <b>só GNSS</b> (vslam:=false, ele é dono do mapa) e <b>GNSS + VSLAM</b> (gps_fusion:=true: um filtro de Kalman desloca o mapa do RTAB-Map para o GNSS quando o RTK está fixo; sob a copa, o VSLAM segue sozinho).',
+    arquivo: 'agrobot_webots/agrobot_webots/gnss_localizer.py, geodesy.py, gnss_model.py',
+    partes: ['gnss'], camadas: ['trilhas'],
+  },
+  {
+    id: 'ekfgps', nome: 'ekf_gps_node', grupo: 'loc', x: 420, y: 570,
+    pacote: 'robot_localization', quando: 'gps:=true',
+    faz: 'Segundo EKF, no frame map: as mesmas rodas do EKF local, a posição do GNSS e o yaw do EKF local. É a estimativa "só GNSS", gravada nos CSVs em todos os modos.',
+    entradas: ['/wheel/odom_checked', '/gps/odometry', '/gps/yaw'],
+    saidas: ['/odometry/gps'],
+    porque: 'Arranjo de dois EKFs do REP-105. Nunca publica TF: no modo só GNSS quem publica é o gnss_localizer, só com translação (o map → odom do próprio EKF balançava a cada giro no lugar).',
+    arquivo: 'config/ekf_gps.yaml',
+    partes: ['gnss', 'rodas'], camadas: ['trilhas'],
   },
   {
     id: 'mission', nome: 'waypoint_mission', grupo: 'missao', x: 820, y: 20,
@@ -302,6 +323,9 @@ window.LIGACOES = [
   { de: 'velsm', para: 'mux', topico: '/cmd_vel_nav_out', rota: ['v'] },
   { de: 'teleop', para: 'mux', topico: '/cmd_vel_teleop', rota: ['p', [[1220, 502], [1186, 502]]] },
   { de: 'web', para: 'mux', topico: '/cmd_vel_teleop', rota: ['p', [[1220, 582], [1203, 582], [1203, 514], [1186, 514]]] },
+  { de: 'driver', para: 'gnss', topico: '/gps/fix' },
+  { de: 'gnss', para: 'ekfgps', topico: '/gps/odometry, /gps/yaw', rota: ['v'] },
+  { de: 'gnss', para: 'planner', topico: 'TF map → odom (só GNSS)', tracejada: true },
   { de: 'web', para: 'mission', topico: '/waypoint_mission/command', rota: ['p', [[1220, 596], [1210, 596], [1210, 30], [986, 30]]] },
 ];
 // Roteiro da apresentação. camera: posição pronta da câmera 3D. camadas:
@@ -314,8 +338,8 @@ window.ROTEIRO = [
   },
   {
     titulo: 'Os sensores',
-    texto: '<p>Cada sensor tem uma função própria:</p><ul><li><b>LiDAR de segurança</b> (Delta-2A, 15 cm do chão, 8 m): parar diante de pessoas e obstáculos, e os costmaps do Nav2</li><li><b>LiDAR 3D</b> (Helios-16P, 16 canais, no topo): troncos, copas e relevo para a localização</li><li><b>IMU</b>: o ângulo (yaw) do robô</li><li><b>Encoders das rodas</b>: a distância percorrida</li><li><b>Câmera RGB-D</b> (como a RealSense D455, 15° para baixo): o VSLAM</li><li><b>Câmera RGB de aquisição</b> (0,9 m do chão, olhando para a esquerda): as fotos das plantas</li></ul><p>Os dois LiDARs têm papéis separados: o baixo só serve para não bater; o alto, só para saber onde o robô está.</p>',
-    camera: 'sensores', camadas: ['rotulos', 'lidar', 'lidar3d', 'rgbd', 'camdados'], destaque: ['lidar', 'lidar3d', 'rgbd', 'camdados', 'imu'], mundo: 'plantacao', parado: true,
+    texto: '<p>Cada sensor tem uma função própria:</p><ul><li><b>LiDAR de segurança</b> (Delta-2A, 15 cm do chão, 8 m): parar diante de pessoas e obstáculos, e os costmaps do Nav2</li><li><b>LiDAR 3D</b> (Helios-16P, 16 canais, no topo): troncos, copas e relevo para a localização</li><li><b>IMU</b>: o ângulo (yaw) do robô</li><li><b>Encoders das rodas</b>: a distância percorrida</li><li><b>Câmera RGB-D</b> (como a RealSense D455, 15° para baixo): o VSLAM</li><li><b>Câmera RGB de aquisição</b> (0,9 m do chão, olhando para a esquerda): as fotos das plantas</li><li><b>GNSS RTK</b> (antena no ponto mais alto, 5 Hz): a posição no mundo, ~1 cm com RTK fixo</li></ul><p>Os dois LiDARs têm papéis separados: o baixo só serve para não bater; o alto, só para saber onde o robô está.</p>',
+    camera: 'sensores', camadas: ['rotulos', 'lidar', 'lidar3d', 'rgbd', 'camdados'], destaque: ['lidar', 'lidar3d', 'rgbd', 'camdados', 'imu', 'gnss'], mundo: 'plantacao', parado: true,
   },
   {
     titulo: 'A ponte: agrobot_driver',
@@ -333,8 +357,13 @@ window.ROTEIRO = [
     camera: 'segue', camadas: ['trilhas', 'fantasma', 'rgbd', 'lidar3d'], destaque: ['rgbd', 'lidar3d'], no: 'rtabmap', metodo: 'ekf+vslam', mundo: 'plantacao',
   },
   {
+    titulo: '3ª camada: GNSS RTK',
+    texto: '<p>A antena <b>GNSS RTK</b>, no topo do mastro, dá a posição no mundo com ~1 cm quando o RTK está <b>fixo</b>, sem acumular erro. Mas precisa de céu: sob a copa de uma oliveira os satélites somem, o RTK cai para <b>flutuante</b> (0,3 a 1 m de erro) e só volta a fixar fora dela. Na plantação o milho não tapa.</p><p>Sem bússola nem segunda antena, o rumo do mapa sai do trajeto dos primeiros 8 m. Três modos de localização no mapa:</p><ul><li><b>só VSLAM</b> (padrão): o GNSS é gravado para comparar</li><li><b>só GNSS</b> (<code>vslam:=false</code>)</li><li><b>GNSS + VSLAM</b> (<code>gps_fusion:=true</code>): o GNSS puxa o mapa do VSLAM quando está fixo; sob a copa, o VSLAM segue sozinho</li></ul><p>No 3D, a rodada <b>só com o GNSS</b> no caso 2 (semente 101, ruído realista). Em <b>Localização</b>, troque para os outros dois modos da mesma comparação.</p>',
+    camera: 'cima', camadas: ['trilhas', 'fantasma'], destaque: ['gnss'], no: 'gnss', metodo: 'gnss', mundo: 'plantacao',
+  },
+  {
     titulo: 'A árvore de frames',
-    texto: '<p><code>map → odom → base_link → sensores</code></p><ul><li><b>odom → base_link</b>: o EKF. Suave, sem saltos, mas deriva.</li><li><b>map → odom</b>: o RTAB-Map. É a correção da deriva.</li><li><b>base_link → sensores</b>: fixo, do URDF.</li></ul><p>O controlador do Nav2 usa o <code>odom</code> (não gosta de saltos); o planejador usa o <code>map</code>.</p>',
+    texto: '<p><code>map → odom → base_link → sensores</code></p><ul><li><b>odom → base_link</b>: o EKF. Suave, sem saltos, mas deriva.</li><li><b>map → odom</b>: o RTAB-Map. É a correção da deriva. Só com GNSS, o <code>gnss_localizer</code>; com GNSS + VSLAM, <code>map → map_vslam → odom</code> (o GNSS corrige o mapa do VSLAM).</li><li><b>base_link → sensores</b>: fixo, do URDF.</li></ul><p>O controlador do Nav2 usa o <code>odom</code> (não gosta de saltos); o planejador usa o <code>map</code>.</p>',
     camera: 'geral', camadas: ['tf', 'rotulos'], destaque: ['chassi'], no: 'rsp', mundo: 'plantacao', parado: true,
   },
   {
@@ -369,7 +398,7 @@ window.ROTEIRO = [
   },
   {
     titulo: 'Resultados até aqui',
-    texto: '<p>Configuração oficial (EKF + VSLAM, ruído realista, LiDAR 3D e camada de segurança), 5 rodadas por caso, uma por semente de ruído:</p><ul><li><b>Plantação</b>: no caso 2, ATE de 0,10 m e o robô no alvo em todos os waypoints; no caso 3 (serpentina), 0,22 m e 91%.</li><li><b>Olival</b>: com o raio das rodas calibrado e o escorregamento pela IMU, o caso 4 foi de 0,91 para <b>0,41 m</b> de ATE (melhor nas 5 sementes) e o robô no alvo de 29% para 67% dos waypoints; no caso 5, 0,63 m.</li></ul><p>No 3D, a rodada do <b>SLAM por LiDAR</b> na comparação dos métodos (passo 3, outubro, sensores ideais): ele se perdeu nas fileiras repetitivas (ATE acima de 2 m, yaw errado em até 51°), e por isso veio a câmera. A aba Resultados tem as tabelas e a camada de segurança.</p>',
+    texto: '<p>Configuração oficial (EKF + VSLAM, ruído realista, LiDAR 3D e camada de segurança), 5 rodadas por caso, uma por semente de ruído:</p><ul><li><b>Plantação</b>: no caso 2, ATE de 0,10 m e o robô no alvo em todos os waypoints; no caso 3 (serpentina), 0,22 m e 91%.</li><li><b>Olival</b>: com o raio das rodas calibrado e o escorregamento pela IMU, o caso 4 foi de 0,91 para <b>0,41 m</b> de ATE (melhor nas 5 sementes) e o robô no alvo de 29% para 67% dos waypoints; no caso 5, 0,63 m.</li></ul><p><b>GNSS RTK</b> (três modos, mesma missão): na plantação, 0,06 a 0,10 m de ATE só com o GNSS ou com GNSS + VSLAM, contra 0,09 a 0,20 m só com o VSLAM; no olival, 0,18 a 0,24 m contra 0,52 a 0,63 m. O que sobra com o GNSS é a rotação do mapa (o rumo da partida); tirando ela, 2 a 6 cm.</p><p>No 3D, a rodada do <b>SLAM por LiDAR</b> na comparação dos métodos (passo 3, outubro, sensores ideais): ele se perdeu nas fileiras repetitivas (ATE acima de 2 m, yaw errado em até 51°), e por isso veio a câmera. A aba Resultados tem as tabelas e a camada de segurança.</p>',
     camera: 'cima', camadas: ['trilhas', 'fantasma'], destaque: [], no: 'slam', metodo: 'ekf+slam', mundo: 'plantacao', aba: 'resultados',
   },
   {
@@ -398,6 +427,8 @@ window.FUTURO = [
       ['Bateria final com a configuração oficial: casos 2 a 5, 5 sementes de ruído, LiDAR 3D e camada de segurança', 'scripts/bateria.py, resultados/bateria_final'],
       ['Olival: rumo pelas fileiras, raio das rodas calibrado e escorregamento encosta abaixo pela IMU, validados em 5 sementes (30 rodadas)', 'caso 4: ATE de 0,91 para 0,41 m'],
       ['Mundos da plantação e do olival, gerados por script', 'plantation_field.wbt, olive_grove.wbt'],
+      ['GNSS RTK como sensor principal: RTK fixo de ~1 cm, queda para flutuante sob as copas, e três modos de localização (só VSLAM, só GNSS, GNSS + VSLAM)', 'gps:=true (padrão), vslam:=false, gps_fusion:=true'],
+      ['Comparação dos três modos na plantação e no olival: com o GNSS, metade do erro do VSLAM sozinho ou menos', 'resultados/gnss_rtk/comparacao_modos'],
     ],
   },
   {
@@ -461,11 +492,27 @@ window.METODOS = {
   'ekf+vslam': { nome: 'EKF + VSLAM (oficial)', cor: '--vslam' },
   'ekf+vslam-loc': { nome: 'EKF + VSLAM, mapa salvo', cor: '--vslam' },
   'ekf+slam': { nome: 'EKF + SLAM LiDAR (comparação)', cor: '--slam' },
+  'vslam-gnss': { nome: 'Só VSLAM no map (GNSS gravado)', cor: '--vslam' },
+  'gnss': { nome: 'Só GNSS RTK', cor: '--gnss' },
+  'gnss+vslam': { nome: 'GNSS + VSLAM', cor: '--fusao' },
 };
 
 // Resultados atuais (claude/manual.md, seções 5 e 7; resultados/ nos arquivos
 // do projeto). Aparecem primeiro na aba Resultados.
 window.RESULTADOS_ATUAIS = [
+  {
+    titulo: 'GNSS RTK: comparação dos três modos de localização',
+    texto: 'Mesma missão em cada modo, ruído realista, uma rodada por semente (10/12): plantação com as sementes 101 a 103, olival com 101 e 202. <b>Só VSLAM</b>: o RTAB-Map corrige o mapa (o GNSS é só gravado). <b>Só GNSS</b>: o RTK no lugar do VSLAM. <b>GNSS + VSLAM</b>: o GNSS tira a deriva do mapa do VSLAM. Médias das rodadas; ATE sem alinhar as trajetórias; <b>alinhado</b> = depois de tirar a rotação do mapa, que vem do rumo da odometria nos primeiros 8 m (o GNSS de uma antena não dá rumo).',
+    cab: ['Caso', 'Modo', 'Atingidos', 'ATE (m)', 'Máx. (m)', 'Alinhado (m)'],
+    linhas: [
+      ['Caso 2: plantação (~26 m)', 'só VSLAM', '11/15', '0,14', '0,26', '0,08'],
+      ['', 'só GNSS', '15/15', '0,08', '0,15', '0,05'],
+      ['', 'GNSS + VSLAM', '15/15', '0,07', '0,13', '0,04'],
+      ['Caso 4: olival (~160 m)', 'só VSLAM', '30/30', '0,58', '1,28', '0,23'],
+      ['', 'só GNSS', '30/30', '0,23', '0,43', '0,03'],
+      ['', 'GNSS + VSLAM', '30/30', '0,21', '0,41', '0,03'],
+    ],
+  },
   {
     titulo: 'Bateria final na plantação (configuração oficial)',
     texto: 'EKF + VSLAM mapeando do zero, com ruído realista, LiDAR 3D e camada de segurança: 5 rodadas por caso, uma por semente de ruído (101 a 505), na nuvem, em 20/11. <b>ATE</b> = erro (RMS) da posição estimada ao longo de todo o percurso; <b>no alvo</b> = o robô estava de verdade a até 0,5 m do waypoint. Média ± desvio padrão.',

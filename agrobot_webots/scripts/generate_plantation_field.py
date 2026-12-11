@@ -78,6 +78,13 @@ ROBOT_HEIGHT = 0.26
 EXTERNPROTO = 'https://raw.githubusercontent.com/cyberbotics/webots/R2025a/projects'
 
 
+# Referência geográfica do mundo (origem x = y = 0), para o GPS do Webots dar
+# latitude/longitude (receptor GNSS RTK, gps:=true). Ponto arbitrário no
+# planalto de Bragança, a ~680 m; só a posição relativa importa. O Webots
+# projeta o mundo em UTM a partir daqui (fuso 29): x é o leste e y o norte.
+GPS_REFERENCE = '41.800000 -6.770000 680'
+
+
 def smoothstep(edge0, edge1, value):
     """Rampa suave de 0 (em edge0) a 1 (em edge1)."""
     if edge0 == edge1:
@@ -439,6 +446,8 @@ WorldInfo {{
     "Plantacao com terreno nao estruturado (fileiras, camalhoes, torroes, pedras e galhos)"
   ]
   title "plantation_field"
+  gpsCoordinateSystem "WGS84"
+  gpsReference {GPS_REFERENCE}
   contactProperties [
     ContactProperties {{
       material1 "soil"

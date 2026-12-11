@@ -10,6 +10,8 @@
   --ekf: #f29e38;
   --vslam: #4aa3ff;
   --slam: #c678dd;
+  --gnss: #e06c75;
+  --fusao: #56d4e0;
   --largura-painel: 400px;
   color-scheme: dark;
 }

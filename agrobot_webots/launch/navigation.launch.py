@@ -37,6 +37,10 @@ def generate_launch_description():
             'global_costmap.global_costmap.ros__parameters.global_frame':
                 global_frame,
             'behavior_server.ros__parameters.global_frame': global_frame,
+            'controller_server.ros__parameters.general_goal_checker.'
+            'xy_goal_tolerance': LaunchConfiguration('xy_goal_tolerance'),
+            'controller_server.ros__parameters.general_goal_checker.'
+            'yaw_goal_tolerance': LaunchConfiguration('yaw_goal_tolerance'),
         },
         convert_types=True,
     )
@@ -50,6 +54,10 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument('use_sim_time', default_value='true'),
         DeclareLaunchArgument('global_frame', default_value='odom'),
+        # Tolerâncias de chegada (m, rad). O launch principal muda as duas
+        # quando o GNSS corrige o map (ver simulation.launch.py).
+        DeclareLaunchArgument('xy_goal_tolerance', default_value='0.15'),
+        DeclareLaunchArgument('yaw_goal_tolerance', default_value='0.3'),
         # Saída final do Nav2. Com teleop, vai para o cmd_vel_mux
         # (cmd_vel_nav_out), que dá prioridade ao operador.
         DeclareLaunchArgument('cmd_vel_out', default_value='cmd_vel'),

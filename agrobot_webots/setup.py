@@ -55,6 +55,7 @@ setup(
             'row_heading = agrobot_webots.row_heading:main',
             'slope_slip = agrobot_webots.slope_slip:main',
             'wheel_calibration = agrobot_webots.wheel_calibration:main',
+            'gnss_localizer = agrobot_webots.gnss_localizer:main',
         ],
     },
 )

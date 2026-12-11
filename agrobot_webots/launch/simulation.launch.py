@@ -43,6 +43,15 @@ NOISE_SEED = r'<noiseSeed>\s*\d+\s*</noiseSeed>'
 LIDAR3D_ON = r'<lidar3dPeriod>\s*\d+\s*</lidar3dPeriod>'
 LIDAR3D_OFF = '<lidar3dPeriod>0</lidar3dPeriod>'
 WHEEL_SCALE = r'<wheelRadiusScale>[^<]*</wheelRadiusScale>'
+GNSS_PERIOD = r'<gnssPeriod>\s*\d+\s*</gnssPeriod>'
+# Receptor GNSS RTK com gps:=true: ~5 Hz (6 passos de 32 ms).
+GNSS_ON = '<gnssPeriod>192</gnssPeriod>'
+GNSS_DEGRADATION_ON = re.escape('<gnssDegradation>true</gnssDegradation>')
+GNSS_DEGRADATION_OFF = '<gnssDegradation>false</gnssDegradation>'
+# Mundos com referência geográfica (WorldInfo.gpsReference) para o GNSS.
+GNSS_WORLDS = ('plantation_field', 'olive_grove')
+# Frame do mapa do RTAB-Map na fusão com o GNSS (gps_fusion:=true).
+VSLAM_FUSION_FRAME = 'map_vslam'
 
 # Camada de segurança (safety:=true): tudo o que comanda o robô (Nav2,
 # cmd_vel_mux) publica em /cmd_vel_raw, e só o collision_monitor publica no
@@ -55,7 +64,8 @@ LIDAR_MERGED = '/lidar3d/merged'
 
 
 def driver_urdf(robot_description, ekf, camera, data_camera=False,
-                noise=True, noise_seed=0, lidar3d=True, wheel_scale=1.0):
+                noise=True, noise_seed=0, lidar3d=True, wheel_scale=1.0,
+                gnss=False, gnss_degradation=True):
     """
     Caminho do URDF para o driver, com as trocas pedidas no launch.
 
@@ -64,9 +74,14 @@ def driver_urdf(robot_description, ekf, camera, data_camera=False,
     também deixa de renderizá-las); sem lidar3d, nem o LiDAR 3D. Sem
     noise, os sensores ficam ideais;
     noise_seed > 0 repete o ruído de uma rodada. wheel_scale: raio efetivo /
-    nominal na odometria das rodas (calibração).
+    nominal na odometria das rodas (calibração). gnss liga o receptor GNSS
+    RTK; gnss_degradation False tira as copas do caminho dos satélites.
     """
     replacements = []
+    if gnss:
+        replacements.append((GNSS_PERIOD, GNSS_ON))
+        if not gnss_degradation:
+            replacements.append((GNSS_DEGRADATION_ON, GNSS_DEGRADATION_OFF))
     if wheel_scale != 1.0:
         replacements.append(
             (WHEEL_SCALE,
@@ -255,6 +270,39 @@ def slip_check_on(context):
             and flag(context, 'camera'))
 
 
+def gps_on(context):
+    """
+    Receptor GNSS RTK e EKF global (gps:=true, o padrão: é um dos sensores
+    principais). Precisa do EKF local (o alinhamento usa o odom) e de um
+    mundo com referência geográfica: na arena (legado) ou com ekf:=false ele
+    fica desligado, com um aviso no start_gps.
+    """
+    return (flag(context, 'gps') and flag(context, 'ekf')
+            and world_key(context) in GNSS_WORLDS)
+
+
+def gps_fusion_on(context):
+    """GNSS + VSLAM fundidos (gps_fusion:=true): precisa dos dois ligados."""
+    if not flag(context, 'gps_fusion'):
+        return False
+    if not (gps_on(context) and flag(context, 'vslam')):
+        raise RuntimeError(
+            'gps_fusion:=true precisa do GNSS (gps:=true, ekf:=true, '
+            'plantation_field ou olive_grove) e do VSLAM (vslam:=true).')
+    return True
+
+
+def gps_owns_map(context):
+    """
+    O GNSS (gnss_localizer, com a posição do EKF global) publica map -> odom
+    só quando nenhum SLAM publica:
+    com vslam:=true (o padrão) o dono é o RTAB-Map e o GNSS fica para
+    comparação; com slam:=true, o slam_toolbox.
+    """
+    return (gps_on(context) and not flag(context, 'vslam')
+            and not flag(context, 'slam'))
+
+
 def rgbd_sync_node(config):
     """Junta cor, profundidade e camera_info em /rtabmap/rgbd_image."""
     return Node(
@@ -367,7 +415,9 @@ def generate_launch_description():
                                 flag(context, 'sensor_noise'),
                                 noise_seed(context),
                                 flag(context, 'lidar3d'),
-                                wheel_scale(context))},
+                                wheel_scale(context),
+                                gps_on(context),
+                                flag(context, 'gps_degradation'))},
                 {'use_sim_time': True},
             ],
             output='screen',
@@ -392,6 +442,17 @@ def generate_launch_description():
         else:
             on = value.lower() in ('true', '1', 'yes')
         return on and flag(context, 'ekf') and flag(context, 'lidar3d')
+
+    def ekf_wheels(context):
+        """
+        Tópico das rodas que os EKFs usam: depois da checagem de patinagem
+        e da correção da encosta, quando ligadas.
+        """
+        if lateral_mode(context) == 'imu':
+            return '/wheel/odom_slope'
+        if slip_check_on(context):
+            return '/wheel/odom_checked'
+        return '/wheel/odom'
 
     def start_ekf(context):
         if not flag(context, 'ekf'):
@@ -464,6 +525,70 @@ def generate_launch_description():
         )]
 
     ekf_node = OpaqueFunction(function=start_ekf)
+
+    # Receptor GNSS RTK (gps:=true): o gnss_localizer alinha o GNSS com o map
+    # (rumo pelo trajeto) e o EKF global (config/ekf_gps.yaml) funde rodas,
+    # GNSS e o yaw do odom em /odometry/gps. Com o VSLAM ligado ninguém do
+    # GNSS publica TF (o RTAB-Map é o dono de map -> odom) e ele fica para
+    # comparação; sem VSLAM nem SLAM, o gnss_localizer publica map -> odom
+    # (só translação) com a posição do EKF global.
+    def start_gps(context):
+        if not gps_on(context):
+            if flag(context, 'gps'):
+                return [LogInfo(msg=(
+                    'GNSS RTK desligado: precisa de ekf:=true e de um mundo '
+                    'com referência geográfica (plantation_field ou '
+                    'olive_grove).'))]
+            return []
+        owner = gps_owns_map(context)
+        fusion = gps_fusion_on(context)
+        if owner:
+            mode = 'owner'
+            message = ('GNSS RTK: só GNSS. O gnss_localizer publica '
+                       'map -> odom, da posição do EKF global (sem VSLAM).')
+        elif fusion:
+            mode = 'fusion'
+            message = ('GNSS RTK + VSLAM: o RTAB-Map publica '
+                       f'{VSLAM_FUSION_FRAME} -> odom e o gnss_localizer '
+                       f'map -> {VSLAM_FUSION_FRAME}, a correção do VSLAM '
+                       'pelo GNSS.')
+        else:
+            mode = 'compare'
+            message = ('GNSS RTK para comparação: map -> odom continua do '
+                       + ('RTAB-Map' if flag(context, 'vslam')
+                          else 'slam_toolbox')
+                       + '; a estimativa com GNSS sai em /odometry/gps.')
+        return [
+            LogInfo(msg=message),
+            Node(
+                package='agrobot_webots',
+                executable='gnss_localizer',
+                name='gnss_localizer',
+                output='screen',
+                parameters=[{'use_sim_time': True, 'mode': mode,
+                             'vslam_frame': VSLAM_FUSION_FRAME}],
+            ),
+            Node(
+                package='robot_localization',
+                executable='ekf_node',
+                name='ekf_gps_node',
+                output='screen',
+                parameters=[
+                    os.path.join(webots_share, 'config', 'ekf_gps.yaml'),
+                    {'use_sim_time': True,
+                     'odom0': ekf_wheels(context)},
+                ],
+                remappings=[
+                    ('odometry/filtered', '/odometry/gps'),
+                    ('set_pose', '/ekf_gps_node/set_pose'),
+                    ('enable', '/ekf_gps_node/enable'),
+                    ('reset', '/ekf_gps_node/reset'),
+                    ('toggle', '/ekf_gps_node/toggle'),
+                ],
+            ),
+        ]
+
+    gps = OpaqueFunction(function=start_gps)
 
     # Checagem de patinagem: a odometria visual da câmera RGB-D
     # (rgbd_odometry do RTAB-Map, em /vo/odom) é comparada com as rodas pelo
@@ -634,6 +759,10 @@ def generate_launch_description():
         rtabmap_remappings = [('scan_cloud', LIDAR_MERGED)]
         if stable:
             rtabmap_remappings.append(('map', 'map_rtabmap'))
+        if gps_fusion_on(context):
+            # Fusão com o GNSS: o RTAB-Map publica o mapa dele num frame
+            # próprio, e o gnss_localizer põe o map do GNSS acima dele.
+            rtabmap_parameters['map_frame_id'] = VSLAM_FUSION_FRAME
         if not mapping:
             # O robô nasce no mesmo lugar do mundo que no mapeamento, isto é,
             # no primeiro nó do mapa. Sem isso, a localização começaria onde
@@ -669,7 +798,11 @@ def generate_launch_description():
                 executable='stable_map',
                 name='stable_map',
                 output='screen',
-                parameters=[config, {'use_sim_time': True}],
+                # Na fusão, a grade fica no frame do mapa do RTAB-Map.
+                parameters=[config, {
+                    'use_sim_time': True,
+                    'frame_id': (VSLAM_FUSION_FRAME if gps_fusion_on(context)
+                                 else 'map')}],
             ))
         if mapping:
             def map_saved(event, context):
@@ -699,10 +832,28 @@ def generate_launch_description():
     vslam = OpaqueFunction(function=start_vslam)
 
     def global_frame(context):
-        # Com SLAM (slam_toolbox ou RTAB-Map) existe map -> odom e o Nav2
-        # planeja em map; sem, em odom.
-        mapped = flag(context, 'slam') or flag(context, 'vslam')
+        # Com SLAM (slam_toolbox ou RTAB-Map) ou o GNSS existe map -> odom e
+        # o Nav2 planeja em map; sem, em odom.
+        mapped = (flag(context, 'slam') or flag(context, 'vslam')
+                  or gps_on(context))
         return 'map' if mapped else 'odom'
+
+    def goal_tolerance(context):
+        # (xy em m, yaw em rad) da chegada a um waypoint. Quando o GNSS
+        # corrige o map (só GNSS, vslam:=false, ou a fusão, gps_fusion:=true):
+        # 0,3 m e qualquer rumo, em vez de 0,15 m e 0,3 rad. Ao girar no
+        # lugar na encosta do olival o robô escorrega 0,1 a 0,3 m de verdade;
+        # o GNSS mostra o escorregamento (o VSLAM sozinho e as rodas quase
+        # não), o robô sai da tolerância no meio do giro para o rumo do
+        # waypoint e o Regulated Pure Pursuit alterna entre girar para o rumo
+        # e voltar ao ponto, sem fechar o waypoint. Sem exigir o rumo, o
+        # waypoint fecha ao chegar e o giro fica para o começo do trecho
+        # seguinte, onde o escorregamento não atrapalha.
+        gnss_owner = (gps_on(context) and not flag(context, 'vslam')
+                      and not flag(context, 'slam'))
+        if gnss_owner or gps_fusion_on(context):
+            return 0.3, 3.2
+        return 0.15, 0.3
 
     def start_navigation(context):
         # Com teleop (ou a interface web), o Nav2 manda para o cmd_vel_mux, e
@@ -715,6 +866,8 @@ def generate_launch_description():
             launch_arguments={
                 'global_frame': global_frame(context),
                 'cmd_vel_out': cmd_vel_out,
+                'xy_goal_tolerance': str(goal_tolerance(context)[0]),
+                'yaw_goal_tolerance': str(goal_tolerance(context)[1]),
             }.items(),
             condition=IfCondition(LaunchConfiguration('nav')),
         )]
@@ -827,6 +980,12 @@ def generate_launch_description():
             # misturar com as rodadas de mapeamento. Hífen, e não '_', porque
             # o summarize_missions.py separa caso, modo e data por '_'.
             modes[modes.index('vslam')] = 'vslam-loc'
+        if gps_on(context):
+            # GNSS RTK; '-ceu' sem as copas obstruindo (gps_degradation:=
+            # false).
+            gps_mode = 'gps-fusao' if gps_fusion_on(context) else 'gps'
+            modes.append(gps_mode if flag(context, 'gps_degradation')
+                         else gps_mode + '-ceu')
         label = '+'.join(modes) or 'odom'
         # Rodadas com sensores ideais (como as anteriores ao ruído) não se
         # misturam com as novas nos resumos.
@@ -874,6 +1033,10 @@ def generate_launch_description():
                 'check_map_topic': ('/rtabmap/map' if flag(context, 'vslam')
                                     else '/global_costmap/costmap'),
                 'check_occupied': 65 if flag(context, 'vslam') else 100,
+                # Grava o GNSS (estado RTK, posição e EKF global) nos CSVs.
+                'gps': gps_on(context),
+                'gps_fusion': gps_fusion_on(context),
+                'vslam_frame': VSLAM_FUSION_FRAME,
                 'use_sim_time': True,
             }],
         )]
@@ -919,6 +1082,8 @@ def generate_launch_description():
             'wait_for_mission': bool(
                 LaunchConfiguration('waypoints').perform(context)
                 or flag(context, 'operator')),
+            # Latitude/longitude da antena em cada foto.
+            'gps': gps_on(context),
             'use_sim_time': True,
         }
         parameters['output_dir'] = (
@@ -1084,6 +1249,17 @@ def generate_launch_description():
         # LiDAR 3D do topo (/lidar3d/points), usado pelo RTAB-Map. false
         # alivia a CPU nas rodadas sem VSLAM.
         DeclareLaunchArgument('lidar3d', default_value='true'),
+        # Receptor GNSS RTK (/gps/fix) e EKF global com ele (/odometry/gps):
+        # sensor principal, ligado por padrão (desliga sozinho na arena e
+        # com ekf:=false). Três modos de localização no map:
+        #   vslam:=true (padrão): RTAB-Map dono, GNSS gravado para comparar;
+        #   vslam:=true gps_fusion:=true: GNSS + VSLAM fundidos;
+        #   vslam:=false: só GNSS.
+        # gps_degradation:=false tira as copas do caminho dos satélites (céu
+        # aberto, sempre RTK fixo).
+        DeclareLaunchArgument('gps', default_value='true'),
+        DeclareLaunchArgument('gps_fusion', default_value='false'),
+        DeclareLaunchArgument('gps_degradation', default_value='true'),
         DeclareLaunchArgument('operator_port', default_value='8080'),
         DeclareLaunchArgument('rosbridge_port', default_value='9090'),
         # Antes do Webots: se faltar o ekf, a câmera ou o mapa salvo, o launch
@@ -1095,6 +1271,7 @@ def generate_launch_description():
         agrobot_driver,
         robot_state_publisher,
         ekf_node,
+        gps,
         slip_check,
         slam,
         navigation,

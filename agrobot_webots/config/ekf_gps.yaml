@@ -1,0 +1,99 @@
+# robot_localization (EKF global) com o GNSS RTK: rodas + posição do GNSS +
+# yaw do odom -> /odometry/gps, no frame map. Usado pelo
+# simulation.launch.py com gps:=true (arranjo de dois EKFs do REP-105: o
+# local, ekf.yaml, continua publicando odom -> base_link).
+#
+# Este nó nunca publica TF (publish_tf false). Quem publica map -> odom:
+#   - com vslam:=true (o padrão) é o RTAB-Map, a localização oficial; este
+#     EKF fica só para comparar e gravar nos CSVs;
+#   - com vslam:=false (e slam:=false) é o gnss_localizer, com a posição
+#     deste EKF e sem rotação (o map -> odom do robot_localization balançava
+#     ~0,5 grau a cada giro no lugar e o Nav2 passava dos waypoints).
+#
+# Entradas: as mesmas rodas do EKF local (o launch troca odom0 para o tópico
+# depois da checagem de patinagem e da correção da encosta), x, y do GNSS
+# (/gps/odometry) e o yaw do EKF local repassado no frame map (/gps/yaw), os
+# dois do gnss_localizer. O yaw do odom é o do IMU corrigido pelas fileiras;
+# como o map nasce no odom, vale direto aqui. O rumo pelo trajeto (antena
+# única) não serviria: o robô escorrega de lado na encosta, e o rumo do
+# trajeto fica 1 a 2 graus longe do yaw.
+#
+# Vetor de estado de cada *_config (15 valores):
+#   [x,  y,  z,
+#    roll, pitch, yaw,
+#    vx, vy, vz,
+#    vroll, vpitch, vyaw,
+#    ax, ay, az]
+
+ekf_gps_node:
+  ros__parameters:
+    use_sim_time: true
+    frequency: 30.0
+    sensor_timeout: 0.2
+    two_d_mode: true
+    publish_tf: false
+
+    map_frame: map
+    odom_frame: odom
+    base_link_frame: base_link
+    world_frame: map
+
+    # Ruído de processo: como o ekf_map.yaml (x e y com 0,01 escalado pela
+    # velocidade, folga para o escorregamento que as rodas não veem), e vx
+    # com 1,0 como no ekf.yaml (o robô para e arranca num passo).
+    dynamic_process_noise_covariance: true
+    process_noise_covariance: [0.01,  0.01,  0.06,
+                               0.03,  0.03,  0.06,
+                               1.0,   0.025, 0.04,
+                               0.01,  0.01,  0.02,
+                               0.01,  0.01,  0.015]
+    # O map nasce na pose inicial do robô (como o odom e o map do RTAB-Map):
+    # posição e yaw iniciais quase certos.
+    initial_estimate_covariance: [1e-6, 1e-6, 1e-9,
+                                  1e-9, 1e-9, 1e-6,
+                                  1e-3, 1e-3, 1e-9,
+                                  1e-9, 1e-9, 1e-3,
+                                  1e-9, 1e-9, 1e-9]
+
+    # Rodas: vx e vy, como no ekf.yaml (o launch troca o tópico).
+    odom0: /wheel/odom
+    odom0_config: [false, false, false,
+                   false, false, false,
+                   true,  true,  false,
+                   false, false, false,
+                   false, false, false]
+    odom0_queue_size: 10
+    odom0_differential: false
+    odom0_relative: false
+
+
+    # GNSS (/gps/odometry, frame map): x e y com a covariância do receptor
+    # (1,5 cm fixo, 0,5 m flutuante, 1,5 m autônomo). Sem rejeição por
+    # Mahalanobis: depois de um trecho flutuante, o primeiro fixo pode estar
+    # longe da estimativa, e é ele que está certo.
+    odom1: /gps/odometry
+    odom1_config: [true,  true,  false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]
+    odom1_queue_size: 10
+    odom1_differential: false
+    odom1_relative: false
+
+    # Yaw do EKF local (/odom) repassado no frame map pelo gnss_localizer
+    # (/gps/yaw), a 30 Hz, com o carimbo do /odom e sigma de 0,2 grau: o yaw
+    # do map fica o do odom. Sem ele, com o
+    # giroscópio, o yaw do map derivou 12 graus em 10 min no olival; com
+    # sigma de 1 grau e o giroscópio junto, o map -> odom balançava ~2 graus a
+    # cada giro no lugar (as rodas e o giroscópio discordam no giro) e o robô
+    # não fechava os waypoints.
+    odom2: /gps/yaw
+    odom2_config: [false, false, false,
+                   false, false, true,
+                   false, false, false,
+                   false, false, false,
+                   false, false, false]
+    odom2_queue_size: 10
+    odom2_differential: false
+    odom2_relative: false

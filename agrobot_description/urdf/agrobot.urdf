@@ -34,6 +34,13 @@
         <enabled>false</enabled>
       </ros>
     </device>
+    <!-- Receptor GNSS RTK: /gps/fix e /gps/rtk_state saem do AgrobotDriver
+         (com o erro e o estado do RTK, gnss_model.py) -->
+    <device reference="gnss" type="GPS">
+      <ros>
+        <enabled>false</enabled>
+      </ros>
+    </device>
     <plugin type="agrobot_webots.agrobot_driver.AgrobotDriver">
       <wheelRadius>0.22</wheelRadius>
       <wheelSeparation>0.96</wheelSeparation>
@@ -64,6 +71,14 @@
            rodada (sai no log); o launch troca com noise_seed:=N -->
       <sensorNoise>true</sensorNoise>
       <noiseSeed>0</noiseSeed>
+      <!-- Receptor GNSS RTK (/gps/fix) em ms, múltiplo do passo de 32 ms:
+           0 desliga (o padrão); o simulation.launch.py troca para 192
+           (~5 Hz) com gps:=true -->
+      <gnssPeriod>0</gnssPeriod>
+      <!-- Copas das árvores obstruindo os satélites (fixo -> flutuante); o
+           simulation.launch.py troca para false com gps_degradation:=false
+           (céu aberto) -->
+      <gnssDegradation>true</gnssDegradation>
     </plugin>
   </webots>
 
@@ -352,6 +367,26 @@
     <parent link="base_link"/>
     <child link="gps_link"/>
     <origin xyz="-0.25 0 0.40" rpy="0 0 0"/>
+  </joint>
+
+
+  <!-- SENSOR: GNSS RTK do Webots (gps:=true). Antena acima do LiDAR 3D, no
+       ponto mais alto do robô; o gps_link acima é o do Gazebo e fica como
+       está. -->
+  <link name="gnss_link">
+    <visual>
+      <origin xyz="0 0 -0.008"/>
+      <geometry>
+        <cylinder radius="0.045" length="0.022"/>
+      </geometry>
+      <material name="white"/>
+    </visual>
+  </link>
+
+  <joint name="gnss_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="gnss_link"/>
+    <origin xyz="0 0 0.88" rpy="0 0 0"/>
   </joint>
 
 
