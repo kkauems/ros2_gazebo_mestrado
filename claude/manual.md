@@ -595,9 +595,11 @@ no mapa: só VSLAM (padrão, o GNSS gravado ao lado), só GNSS (`vslam:=false`) 
     contra o trajeto no `map_vslam` (e não no `odom`). A cada fixo, a diferença entre a posição
     do GNSS e a do VSLAM no mesmo instante entra num filtro de Kalman de dois estados (x, y do
     deslocamento): passeio aleatório de 2,5 cm/√s (a deriva do VSLAM) e a variância declarada
-    pelo receptor como ruído da medida. Com o RTK fixo (σ 1,5 cm) o deslocamento segue o GNSS
-    em poucos segundos; no flutuante (σ 0,5 m) o filtro quase não se mexe e o mapa fica no
-    VSLAM. O rumo continua o do VSLAM (o GNSS de antena única não dá rumo melhor). O log mostra
+    pelo receptor como ruído da medida. Com o RTK fixo (σ 1,5 cm, 5 Hz) o ganho fica em ~0,5 por
+    fixo e o deslocamento segue o GNSS em menos de um segundo (σ ~1 cm). Logo depois de cair para
+    flutuante (σ 0,5 m) o ganho é ~0,001 e o mapa fica no VSLAM; se o flutuante durar, o ganho
+    sobe para ~0,02 e o mapa passa a seguir o GNSS devagar (constante de tempo de ~10 s, σ ~7
+    cm). O rumo continua o do VSLAM (o GNSS de antena única não dá rumo melhor). O log mostra
     o deslocamento a cada minuto, e os CSVs ganham a pose só do VSLAM (`vslam_x`, `vslam_y`,
     `vslam_yaw`) para medir o ganho.
 - **TF do GNSS no futuro:** nos modos só GNSS e fusão o TF sai a 20 Hz carimbado 0,1 s à
@@ -632,8 +634,8 @@ depois de tirar a melhor rotação e translação, como o `evo --align`):
   partida, cujo rumo só a odometria conhece. Duas antenas (rumo de ~0,1°) ou waypoints em
   latitude/longitude tirariam esse termo.
 - **Só GNSS e GNSS + VSLAM empatam** com o RTK fixo o tempo todo (as rotas não passam sob
-  copa). A fusão só faz diferença onde o RTK cai para flutuante: lá o filtro quase não se mexe
-  e o mapa segue o VSLAM, enquanto o só GNSS anda com erro de dezenas de centímetros (ver
+  copa). A fusão só faz diferença onde o RTK cai para flutuante: num trecho curto o filtro quase
+  não se mexe e o mapa segue o VSLAM (num trecho longo segue o GNSS com ~10 s de atraso), enquanto o só GNSS anda com erro de dezenas de centímetros (ver
   "Sob a copa" abaixo).
 - **Só VSLAM, semente 103 da plantação:** o robô parou no waypoint 1 virado ~50° para a
   fileira, com o controlador vendo colisão à frente, e só fechou o último. É uma parada da
@@ -1236,11 +1238,12 @@ histórico, o passo 3 e a comparação com ruído) e os próximos passos.
   perguntas prováveis da banca). Abre pelo botão "Estudo dos algoritmos" no topo do site ou
   pelo link "Estudar o algoritmo deste nó" no detalhe de cada nó (âncoras `#no-<id>`, com o
   `id` do `dados.js`). O texto fica no próprio HTML; as equações usam o KaTeX em
-  `site/vendor/katex/` (funciona sem internet). Se um parâmetro ou resultado mudar, atualize
-  a seção correspondente.
+  `site/vendor/katex/` (funciona sem internet). O GNSS RTK é a seção 6 (receptor e copas,
+  alinhamento, EKF global, os três modos e a fusão, chegada e resultados), nas duas páginas.
+  Se um parâmetro ou resultado mudar, atualize a seção correspondente.
 - **Código comentado (`site/codigo.html`, aba ao lado de "Algoritmos"):** os trechos do
   repositório que implementam cada parte (driver, ruído, EKF, patinagem, encosta, rumo pelas
-  fileiras, calibração, RTAB-Map, lidar_merge, stable_map, Nav2, segurança, missão, fotos,
+  fileiras, calibração, RTAB-Map, lidar_merge, stable_map, GNSS RTK, Nav2, segurança, missão, fotos,
   métricas e os dois mundos), com comentários por linha e links para a seção do algoritmo
   (e de volta: cada seção do estudo citada ganha um link "Código comentado"). Os trechos não
   são copiados à mão: `site/codigo_modelo.html` guarda os comentários e diz de que arquivo e
