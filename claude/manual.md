@@ -618,16 +618,16 @@ depois de tirar a melhor rotação e translação, como o `evo --align`):
 | | GNSS + VSLAM | 101, 102, 103 | 5, 5, 5 de 5 | 0,06 / 0,07 / 0,07 | 0,14 / 0,14 / 0,12 | 0,04 / 0,05 / 0,03 |
 | Olival, caso 4 | só VSLAM | 101, 202 | 15, 15 de 15 | 0,52 / 0,63 | 0,92 / 1,63 | 0,16 / 0,29 |
 | | só GNSS | 101, 202 | 15, 15 de 15 | 0,23 / 0,23 | 0,41 / 0,44 | 0,02 / 0,04 |
-| | GNSS + VSLAM | 101 | 15 de 15 | 0,24 | 0,43 | 0,02 |
+| | GNSS + VSLAM | 101, 202 | 15, 15 de 15 | 0,24 / 0,18 | 0,43 / 0,38 | 0,02 / 0,03 |
 
 - **Os dois modos com GNSS** ficam com metade do erro do VSLAM sozinho na plantação e menos da
   metade no olival, e não derivam com a distância. Na fusão, a pose só do VSLAM da mesma
-  rodada (colunas `vslam_*`) ficou em 0,10 a 0,14 m na plantação e 1,39 m (máx. 2,59 m) no
-  olival: é a deriva que o GNSS tirou.
+  rodada (colunas `vslam_*`) ficou em 0,10 a 0,14 m na plantação e 1,39 e 1,70 m (máx. 2,59 e
+  3,12 m) no olival: é a deriva que o GNSS tirou.
 - **O que sobra com o GNSS é o rumo do `map`:** o alinhamento dos primeiros 8 m erra 0,2 a
   0,8° (o trajeto do `odom` nesse trecho), e o `map` fica girado assim a missão toda; no
-  olival, 0,33° (igual nas três rodadas com GNSS, provavelmente o escorregamento lateral na
-  encosta nos primeiros 8 m) viram ~0,4 m no fundo da entrelinha, a 70 m da partida. Tirando
+  olival, ~0,3° (0,29 a 0,34° nas quatro rodadas com GNSS, provavelmente o escorregamento
+  lateral na encosta nos primeiros 8 m) viram ~0,4 m no fundo da entrelinha, a 70 m da partida. Tirando
   essa rotação, sobram 2 a 6 cm. É um erro de convenção, não de posição: o `map` é o frame da
   partida, cujo rumo só a odometria conhece. Duas antenas (rumo de ~0,1°) ou waypoints em
   latitude/longitude tirariam esse termo.
