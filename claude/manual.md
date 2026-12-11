@@ -4,8 +4,12 @@ Resumo de como o projeto funciona hoje: como rodar, o que cada parte faz e por q
 Não é um histórico de alterações; o histórico está no `git log` e nos PRs.
 
 - **Simulador oficial:** Webots (pacote `agrobot_webots`).
-- **Localização oficial:** VSLAM com RTAB-Map, a câmera RGB-D e o LiDAR 3D do topo
-  (`ekf:=true vslam:=true`, os padrões do launch).
+- **Localização oficial:** GNSS RTK + VSLAM. O EKF (rodas + IMU) faz a odometria local, o
+  RTAB-Map (câmera RGB-D e LiDAR 3D do topo) faz o mapa e o GNSS RTK corrige a deriva desse
+  mapa (`ekf:=true vslam:=true gps_fusion:=true`). Ainda **não** é o padrão do launch: sem
+  `gps_fusion:=true` o launch roda só o VSLAM no `map`, com o GNSS gravado ao lado para
+  comparar. Na arena, que não tem referência geográfica, fica só o VSLAM. O porquê está na
+  seção 5 (comparação dos três modos).
 - **Segurança:** o LiDAR de segurança (2D, 360°, 15 cm do chão) e o `collision_monitor` do Nav2
   param ou reduzem o robô antes de qualquer comando chegar às rodas (`safety:=true`, padrão).
 - **Ambiente:** ROS 2 Jazzy no WSL2 (Ubuntu 24.04), Webots R2025a instalado no Windows
@@ -54,7 +58,7 @@ Fechar o Webots encerra o launch inteiro.
 | `rviz` | `true` | Abre o RViz (`nav.rviz`, ou `nav_vslam.rviz` com `vslam:=true`, `nav_slam.rviz` com `slam:=true`) |
 | `ekf` | `true` | EKF do `robot_localization` (rodas + IMU) publica `/odom` e `odom → base_link`. Obrigatório para o VSLAM: `ekf:=false` pede também `vslam:=false` |
 | `camera` | `true` | Câmera RGB-D do VSLAM. `false` (com `vslam:=false`) alivia a CPU nas rodadas sem VSLAM |
-| `vslam` | `true` | RTAB-Map publica `map → odom` e o mapa (a localização oficial). Exige `ekf:=true`, `camera:=true` e `lidar3d:=true` (o launch para com erro se faltar) |
+| `vslam` | `true` | RTAB-Map publica `map → odom` e o mapa (com `gps_fusion:=true`, `map_vslam → odom`: a localização oficial). Exige `ekf:=true`, `camera:=true` e `lidar3d:=true` (o launch para com erro se faltar) |
 | `lidar3d` | `true` | LiDAR 3D do topo (`/lidar3d/points`), usado pelo RTAB-Map. `false` (com `vslam:=false`) alivia a CPU nas rodadas sem VSLAM |
 | `safety` | `true` | Camada de segurança: dois `collision_monitor` (limite e parada) com o LiDAR de segurança entre todos os comandos e as rodas (seção 5). `false` só para comparar: o robô anda sem parada de segurança |
 | `vslam_localization` | `false` | Com `vslam:=true`: localiza num mapa salvo em vez de mapear |
@@ -77,7 +81,7 @@ Fechar o Webots encerra o launch inteiro.
 | `sensor_noise` | `true` | Ruído realista na IMU, nos encoders, nos dois LiDARs e na câmera RGB-D (seção 3). `false`: sensores ideais do Webots, com `-ideal` no rótulo dos CSVs |
 | `noise_seed` | `0` | Semente do ruído. `0` sorteia uma nova (sai no log do driver); outro valor repete o ruído de uma rodada |
 | `gps` | `true` | Receptor GNSS RTK e EKF global com ele (seção 5), um dos sensores principais. Liga sozinho na plantação e no olival (a arena não tem referência geográfica e fica sem). Três modos: com o VSLAM (padrão) o GNSS é gravado ao lado para comparar; com `vslam:=false` o GNSS é a localização global; com `gps_fusion:=true` os dois se juntam. Precisa de `ekf:=true`. Acrescenta `+gps` ao rótulo; `false` desliga |
-| `gps_fusion` | `false` | Fusão GNSS + VSLAM (seção 5): o RTAB-Map publica `map_vslam → odom` e o GNSS corrige a deriva do VSLAM com `map → map_vslam`. Exige `vslam:=true` e o GNSS ligado. Rótulo `+gps-fusao` |
+| `gps_fusion` | `false` | Fusão GNSS + VSLAM, **a localização oficial** (seção 5); ainda não é o padrão, passe `true`: o RTAB-Map publica `map_vslam → odom` e o GNSS corrige a deriva do VSLAM com `map → map_vslam`. Exige `vslam:=true` e o GNSS ligado. Rótulo `+gps-fusao` |
 | `gps_degradation` | `true` | As copas das oliveiras bloqueiam satélites e o RTK cai de fixo para flutuante. `false`: céu aberto, sempre fixo (`-ceu` no rótulo) |
 | `operator` | `false` | Interface web do operador em http://localhost:8080 (seção 8) |
 | `operator_port`, `rosbridge_port` | `8080`, `9090` | Portas da página e do rosbridge (WebSocket) |
@@ -101,17 +105,17 @@ ros2 launch agrobot_webots simulation.launch.py world:=plantation_field.wbt ekf:
 ros2 launch agrobot_webots simulation.launch.py world:=olive_grove.wbt ekf:=true vslam:=true \
     vslam_db:=olival_mapa1 nav:=false teleop:=keyboard
 
-# Com a câmera de aquisição ligada, gravando as fotos
+# Com a câmera de aquisição ligada, gravando as fotos (localização oficial: GNSS + VSLAM)
 ros2 launch agrobot_webots simulation.launch.py world:=plantation_field.wbt ekf:=true vslam:=true \
-    data_camera:=true
+    gps_fusion:=true data_camera:=true
 
 # Os três modos de localização global (GNSS RTK, seção 5), na mesma missão:
-# só VSLAM no map (padrão; o GNSS é gravado ao lado nos CSVs, para comparar)
+# só VSLAM no map (padrão do launch; o GNSS é gravado ao lado nos CSVs, para comparar)
 ros2 launch agrobot_webots simulation.launch.py world:=olive_grove.wbt waypoints:=caso4_olival_ida_volta
 # só GNSS (sem câmera RGB-D nem RTAB-Map)
 ros2 launch agrobot_webots simulation.launch.py world:=olive_grove.wbt waypoints:=caso4_olival_ida_volta \
     vslam:=false
-# GNSS + VSLAM (o GNSS corrige a deriva do mapa do VSLAM)
+# GNSS + VSLAM, a localização oficial (o GNSS corrige a deriva do mapa do VSLAM)
 ros2 launch agrobot_webots simulation.launch.py world:=olive_grove.wbt waypoints:=caso4_olival_ida_volta \
     gps_fusion:=true
 
@@ -518,9 +522,10 @@ a nuvem do LiDAR 3D. Escolhas e motivos:
 Um dos sensores principais, ligado por padrão na plantação e no olival. O RTK é o padrão da
 robótica agrícola em campo aberto (~2 cm) e não deriva; mas exige uma base ou uma rede NTRIP
 (custo e infraestrutura) e perde o fixo quando a copa das árvores tapa o céu, que é
-justamente onde o VSLAM continua valendo. Por isso há três modos, para comparar a localização
-no mapa: só VSLAM (padrão, o GNSS gravado ao lado), só GNSS (`vslam:=false`) e os dois juntos
-(`gps_fusion:=true`). Peças:
+justamente onde o VSLAM continua valendo. Por isso há três modos de localização no mapa: só
+VSLAM (padrão do launch, o GNSS gravado ao lado), só GNSS (`vslam:=false`) e os dois juntos
+(`gps_fusion:=true`), que é a **localização oficial**; os outros dois ficam para comparação.
+Peças:
 
 - **Receptor (`gnss_model.py`, no driver):** o GPS do Webots dá a posição verdadeira da antena
   em latitude/longitude; o driver soma o erro do estado da solução e publica `/gps/fix`
@@ -603,9 +608,15 @@ no mapa: só VSLAM (padrão, o GNSS gravado ao lado), só GNSS (`vslam:=false`) 
 - **TF do GNSS no futuro:** nos modos só GNSS e fusão o TF sai a 20 Hz carimbado 0,1 s à
   frente, como o RTAB-Map faz com o `map → odom`. Sem isso o Nav2 e o costmap pediam o TF num
   instante um pouco mais novo que o último publicado e esperavam ou extrapolavam.
-- **Na dissertação:** a localização oficial continua o VSLAM; o GNSS entra como sensor
-  principal na comparação dos três modos (tabela abaixo) e como a forma de tirar a deriva do
-  VSLAM onde o céu está aberto.
+- **Na dissertação:** a localização oficial é GNSS + VSLAM (`gps_fusion:=true`), porque o
+  objetivo do trabalho é a melhor localização possível junto com a aquisição de dados. Na
+  comparação abaixo, a fusão ficou com ATE de 0,06 / 0,07 / 0,07 m na plantação (só VSLAM:
+  0,14 / 0,09 / 0,20 m) e 0,24 / 0,18 m no olival (só VSLAM: 0,52 / 0,63 m), e atingiu todos
+  os waypoints. Contra o só GNSS (0,06 / 0,10 / 0,07 m e 0,23 / 0,23 m) a fusão empata, porque
+  nas rotas medidas o RTK ficou fixo o tempo todo. A vantagem esperada da fusão está onde o
+  RTK cai para flutuante (sob a copa): lá o mapa segue o VSLAM em vez do GNSS com erro de
+  dezenas de centímetros. Isso ainda não foi medido numa missão com a fusão. Só VSLAM e só
+  GNSS ficam como modos de comparação.
 
 **Comparação dos três modos** (`resultados/gnss_rtk/comparacao_modos/` nos arquivos do
 projeto; ATE = erro RMS da pose usada pelo Nav2 contra a verdadeira, sem alinhar; "alinhado" =
@@ -872,9 +883,9 @@ desliga).**
 - **Sem missão:** grava a execução inteira em `dados/fotos/<mundo>_<modo>_<data>/`.
 
 ```bash
-# Missão com aquisição de fotos (localização oficial: EKF+VSLAM)
+# Missão com aquisição de fotos (localização oficial: GNSS + VSLAM)
 ros2 launch agrobot_webots simulation.launch.py world:=plantation_field.wbt ekf:=true vslam:=true \
-    waypoints:=caso3_plantacao_serpentina data_camera:=true
+    gps_fusion:=true waypoints:=caso3_plantacao_serpentina data_camera:=true
 ```
 
 Cada pasta tem:
