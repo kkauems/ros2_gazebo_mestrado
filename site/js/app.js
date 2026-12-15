@@ -105,7 +105,7 @@
     n.camadas.forEach(c => cam.add(c));
     cam.add('rotulos');
     Cena.definirCamadas([...cam]);
-    if (n.metodo && Cena.mundo() === 'plantacao') { Cena.definirMetodo(n.metodo); $('#sel-metodo').value = n.metodo; }
+    if (n.metodo && Cena.metodosDoMundo(Cena.mundo()).includes(n.metodo)) { Cena.definirMetodo(n.metodo); $('#sel-metodo').value = n.metodo; }
     sincronizarCamadas();
     marcarNoGrafo(id);
   }
@@ -361,8 +361,9 @@
     const max = 3.0;
     // Primeiro os resultados atuais; depois o passo 3 e o resto do histórico.
     let html = (window.RESULTADOS_ATUAIS || []).map(tabelaResultados).join('');
-    html += `<h4>Passo 3 (29/10): comparação dos métodos, sensores ideais</h4>
-      <p class="dica">Histórico: 3 rodadas de cada caso com cada método, sensores sem ruído e o scan 2D no ICP (Webots na nuvem, sem GPU). Foi o que levou à escolha do VSLAM; não compare direto com as tabelas acima.</p>
+    html += `<h3 class="historico">Histórico</h3><p class="dica">Rodadas de configurações anteriores, que levaram às escolhas atuais. Os números não são os da configuração de hoje.</p>
+      <h4>Passo 3 (29/10): comparação dos métodos, sensores ideais</h4>
+      <p class="dica">3 rodadas de cada caso com cada método, sensores sem ruído e o scan 2D no ICP (Webots na nuvem, sem GPU). Foi o que levou à escolha do VSLAM; não compare direto com as tabelas acima.</p>
       <table class="res"><thead><tr><th>Método</th><th>No alvo</th><th>ATE (m)</th><th>Erro máx.</th></tr></thead><tbody>`;
     for (const [caso, m, , alvo, ate, dp, emax] of window.RESULTADOS) {
       if (caso) html += `<tr class="caso"><td colspan="4">${caso}</td></tr>`;
@@ -399,8 +400,16 @@
     $('#btn-camadas').onclick = () => $('#camadas').classList.toggle('aberto');
   }
 
+  // O olival só tem as rodadas da comparação do GNSS (caso 4); as do passo 3
+  // são só da plantação. Opções sem rodada no mundo ficam desabilitadas.
   function atualizarMetodoVisivel() {
-    $('#campo-metodo').hidden = Cena.mundo() !== 'plantacao';
+    const sel = $('#sel-metodo');
+    const ok = new Set(Cena.metodosDoMundo(Cena.mundo()));
+    sel.querySelectorAll('option').forEach(o => { o.disabled = !ok.has(o.value); });
+    if (!ok.has(sel.value) && ok.size) {
+      sel.value = ok.has('vslam-gnss') ? 'vslam-gnss' : [...ok][0];
+      Cena.definirMetodo(sel.value);
+    }
     $('#nota-olival').hidden = Cena.mundo() !== 'olival';
   }
 

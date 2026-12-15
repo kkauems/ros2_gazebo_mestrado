@@ -124,7 +124,7 @@ window.NOS = [
     faz: 'Filtro de Kalman estendido a 30 Hz, em 2D. Junta a velocidade das rodas com o yaw e a velocidade de giro da IMU e publica uma pose suave e contínua.',
     entradas: ['/wheel/odom_checked (ou /wheel/odom)', '/imu/data'],
     saidas: ['/odom', 'TF odom → base_link'],
-    porque: 'No skid-steer as rodas escorregam nas curvas, então o yaw vem da IMU e a distância vem das rodas. Nenhuma entrada mede posição: o odom deriva por definição (com o ruído, ~4° de yaw viram ~0,6 m numa entrelinha de 9 m), e quem corrige é o VSLAM.',
+    porque: 'No skid-steer as rodas escorregam nas curvas, então o yaw vem da IMU e a distância vem das rodas. Nenhuma entrada mede posição: o odom deriva por definição (com o ruído, ~4° de yaw viram ~0,6 m numa entrelinha de 9 m), e quem corrige é o VSLAM ou o GNSS RTK.',
     arquivo: 'config/ekf.yaml',
     partes: ['rodas', 'imu'], camadas: ['trilhas'], metodo: 'ekf',
   },
@@ -136,7 +136,7 @@ window.NOS = [
     saidas: ['TF map → odom', '/rtabmap/map', 'dados/vslam/<mapa>.db'],
     porque: 'Usa a odometria do EKF (sem odometria visual, economiza CPU). Fechamento só por proximidade: as entrelinhas são iguais para a câmera e para o LiDAR. Cada fechamento é conferido por ICP ponto-a-plano com a nuvem 3D (chão, troncos, copas, relevo), que pode corrigir até 0,3 m, e pela otimização robusta (Vertigo).',
     arquivo: 'config/rtabmap.yaml',
-    partes: ['rgbd', 'lidar3d'], camadas: ['rgbd', 'lidar3d', 'trilhas'], metodo: 'ekf+vslam',
+    partes: ['rgbd', 'lidar3d'], camadas: ['rgbd', 'lidar3d', 'trilhas'], metodo: 'vslam-gnss',
   },
   {
     id: 'gnss', nome: 'gnss_localizer', grupo: 'loc', x: 420, y: 480,
@@ -182,14 +182,14 @@ window.NOS = [
     pacote: 'nav2_bt_navigator', quando: 'nav:=true',
     faz: 'Árvore de comportamento do Nav2: pede um caminho ao planner, manda o controller segui-lo e chama as recuperações quando algo dá errado.',
     entradas: ['ação NavigateToPose'], saidas: ['ComputePathToPose', 'FollowPath', 'recuperações'],
-    porque: 'Com vslam:=true trabalha no frame map; sem, no odom.',
+    porque: 'Com o VSLAM ou o GNSS (quando existe map → odom) trabalha no frame map; sem os dois, no odom.',
     arquivo: 'config/nav2_params.yaml',
     partes: [], camadas: ['caminho'],
   },
   {
     id: 'planner', nome: 'planner_server', grupo: 'nav', x: 820, y: 300,
     pacote: 'nav2_planner (NavFn)', quando: 'nav:=true',
-    faz: 'Planeja o caminho global no costmap global (janela de 24 × 24 m centrada no robô, em map com VSLAM).',
+    faz: 'Planeja o caminho global no costmap global (janela de 24 × 24 m centrada no robô, em map com o VSLAM ou o GNSS).',
     entradas: ['/scan', 'TF map → base_link'], saidas: ['/plan'],
     porque: 'NavFn com allow_unknown. Sem camada estática: objetivos a mais de ~12 m são recusados.',
     arquivo: 'config/nav2_params.yaml',
@@ -348,13 +348,13 @@ window.ROTEIRO = [
   },
   {
     titulo: 'Onde estou? 1ª camada: EKF',
-    texto: '<p>O <b>filtro de Kalman estendido</b> junta a distância das rodas com o ângulo da IMU, 30 vezes por segundo.</p><p>É como andar de olhos fechados contando passos: a pose é suave, mas o erro <b>acumula</b>. Com o ruído realista, a IMU deriva uns 2° em 5 minutos, e 4° de yaw viram ~0,6 m de erro lateral numa entrelinha de 9 m.</p><p><span class="chip" style="--c:var(--verdade)">verde</span> = onde o robô estava de verdade; <span class="chip" style="--c:var(--ekf)">laranja</span> = onde o EKF achava que estava (rodada do caso 2, ATE 0,23 m).</p>',
+    texto: '<p>O <b>filtro de Kalman estendido</b> junta a distância das rodas com o ângulo da IMU, 30 vezes por segundo.</p><p>É como andar de olhos fechados contando passos: a pose é suave, mas o erro <b>acumula</b>. Com o ruído realista, a IMU deriva uns 2° em 5 minutos, e 4° de yaw viram ~0,6 m de erro lateral numa entrelinha de 9 m.</p><p><span class="chip" style="--c:var(--verdade)">verde</span> = onde o robô estava de verdade; <span class="chip" style="--c:var(--ekf)">laranja</span> = onde o EKF achava que estava (rodada do caso 2 de outubro, com sensores ideais: ATE 0,23 m).</p>',
     camera: 'cima', camadas: ['trilhas', 'fantasma'], destaque: ['rodas', 'imu'], no: 'ekf', metodo: 'ekf', mundo: 'plantacao',
   },
   {
     titulo: '2ª camada: VSLAM (RTAB-Map)',
-    texto: '<p>O <b>RTAB-Map</b> monta um mapa com a câmera RGB-D e <b>reconhece lugares</b> por onde já passou. Quando reconhece, corrige o erro acumulado do EKF.</p><p>Cada reconhecimento é conferido com a nuvem do <b>LiDAR 3D</b> (ICP): o chão, os troncos, as copas e o relevo travam x, y e o ângulo. Só aceita lugares <b>perto</b> de onde o EKF acha que está, porque as entrelinhas são todas iguais.</p><p>Na rodada mostrada (caso 2, ainda com o LiDAR 2D), ATE de <b>0,13 m</b>, cerca de metade do EKF.</p>',
-    camera: 'segue', camadas: ['trilhas', 'fantasma', 'rgbd', 'lidar3d'], destaque: ['rgbd', 'lidar3d'], no: 'rtabmap', metodo: 'ekf+vslam', mundo: 'plantacao',
+    texto: '<p>O <b>RTAB-Map</b> monta um mapa com a câmera RGB-D e <b>reconhece lugares</b> por onde já passou. Quando reconhece, corrige o erro acumulado do EKF.</p><p>Cada reconhecimento é conferido com a nuvem do <b>LiDAR 3D</b> (ICP): o chão, os troncos, as copas e o relevo travam x, y e o ângulo. Só aceita lugares <b>perto</b> de onde o EKF acha que está, porque as entrelinhas são todas iguais.</p><p>Na rodada mostrada (caso 2, semente 101, ruído realista), ATE de <b>0,14 m</b>. É o modo <b>só VSLAM</b>, a localização oficial.</p>',
+    camera: 'segue', camadas: ['trilhas', 'fantasma', 'rgbd', 'lidar3d'], destaque: ['rgbd', 'lidar3d'], no: 'rtabmap', metodo: 'vslam-gnss', mundo: 'plantacao',
   },
   {
     titulo: '3ª camada: GNSS RTK',
@@ -369,22 +369,22 @@ window.ROTEIRO = [
   {
     titulo: 'Navegação: Nav2',
     texto: '<p>O <b>Nav2</b> é o motorista:</p><ul><li><b>NavFn</b> planeja o caminho no mapa</li><li><b>Regulated Pure Pursuit</b> segue o caminho (até 0,5 m/s, gira no lugar)</li><li>os <b>costmaps</b>, montados com o LiDAR de segurança, marcam obstáculos e mantêm 0,7 m de folga</li></ul><p>O quadrado em volta do robô é o costmap local (4 × 4 m); a linha tracejada, o caminho até o próximo waypoint.</p>',
-    camera: 'segue', camadas: ['costmap', 'caminho', 'lidar', 'waypoints'], destaque: ['lidar'], no: 'controller', metodo: 'ekf+vslam', mundo: 'plantacao',
+    camera: 'segue', camadas: ['costmap', 'caminho', 'lidar', 'waypoints'], destaque: ['lidar'], no: 'controller', metodo: 'vslam-gnss', mundo: 'plantacao',
   },
   {
     titulo: 'Camada de segurança',
     texto: '<p>Pode haver uma pessoa no campo. Entre <b>todos os comandos</b> (Nav2, joystick, teclado, página web) e as rodas ficam dois <code>collision_monitor</code> com o LiDAR de segurança:</p><ul><li><span class="chip" style="--c:#f2c94c">amarelo</span> obstáculo até 1,4 m à frente: no máximo <b>0,2 m/s</b></li><li><span class="chip" style="--c:#e5484d">vermelho</span> obstáculo na zona de parada: <b>para</b>. São 0,5 m até 0,2 m/s e 0,7 m mais rápido</li></ul><p>Quem desvia é o Nav2; a camada para o que chega perto demais. Com o operador mandando 0,4 m/s para cima de uma pessoa, o robô parou a 0,13 m dela; sem a camada, passou por cima.</p>',
-    camera: 'segue', camadas: ['seguranca', 'lidar'], destaque: ['lidar'], no: 'cm', metodo: 'ekf+vslam', mundo: 'plantacao',
+    camera: 'segue', camadas: ['seguranca', 'lidar'], destaque: ['lidar'], no: 'cm', metodo: 'vslam-gnss', mundo: 'plantacao',
   },
   {
     titulo: 'Missão de waypoints',
     texto: '<p>O <code>waypoint_mission</code> lê uma lista de pontos (YAML, cliques no RViz ou a página do operador) e a entrega ao Nav2. O robô <b>para 3 s em cada ponto</b>: é ali que entra a coleta de dados.</p><p>Antes de começar, confere cada ponto pelas medidas do robô: recusa onde ele <b>não cabe</b>, <b>não gira</b> ou <b>não chega</b>, e sugere o ponto livre mais perto.</p><p>Grava a pose estimada e a <b>verdadeira</b> (do simulador), para medir o erro de cada método. Aqui: caso 2, ida pela entrelinha do meio e volta pela vizinha (~26 m).</p>',
-    camera: 'cima', camadas: ['waypoints', 'trilhas', 'caminho'], destaque: [], no: 'mission', metodo: 'ekf+vslam', mundo: 'plantacao',
+    camera: 'cima', camadas: ['waypoints', 'trilhas', 'caminho'], destaque: [], no: 'mission', metodo: 'vslam-gnss', mundo: 'plantacao',
   },
   {
     titulo: 'Aquisição de dados',
     texto: '<p>A <b>câmera RGB de aquisição</b> (1280 × 960, uma foto por segundo) olha para a fileira à esquerda. A 0,9 m da fileira, cada foto cobre ~1,8 m de comprimento por 1,35 m de altura.</p><p>Com uma missão, ela liga no início e desliga no fim. O <code>data_recorder</code> grava cada foto com a <b>pose estimada</b> e a <b>verdadeira</b> da câmera, numa pasta com o mesmo nome dos CSVs da trajetória.</p><p>Depois, um script conta as <b>plantas fotografadas inteiras</b> e mede o <b>erro de georreferência</b> em metros e em pixels. No caso 2: 57 fotos em 96 s, erro da câmera de 0,13 m em média.</p>',
-    camera: 'lado', camadas: ['camdados', 'rotulos'], destaque: ['camdados'], no: 'recorder', metodo: 'ekf+vslam', mundo: 'plantacao',
+    camera: 'lado', camadas: ['camdados', 'rotulos'], destaque: ['camdados'], no: 'recorder', metodo: 'vslam-gnss', mundo: 'plantacao',
   },
   {
     titulo: 'Operador no comando',
@@ -398,7 +398,7 @@ window.ROTEIRO = [
   },
   {
     titulo: 'Resultados até aqui',
-    texto: '<p>Configuração oficial (EKF + VSLAM, ruído realista, LiDAR 3D e camada de segurança), 5 rodadas por caso, uma por semente de ruído:</p><ul><li><b>Plantação</b>: no caso 2, ATE de 0,10 m e o robô no alvo em todos os waypoints; no caso 3 (serpentina), 0,22 m e 91%.</li><li><b>Olival</b>: com o raio das rodas calibrado e o escorregamento pela IMU, o caso 4 foi de 0,91 para <b>0,41 m</b> de ATE (melhor nas 5 sementes) e o robô no alvo de 29% para 67% dos waypoints; no caso 5, 0,63 m.</li></ul><p><b>GNSS RTK</b> (três modos, mesma missão): na plantação, 0,06 a 0,10 m de ATE só com o GNSS ou com GNSS + VSLAM, contra 0,09 a 0,20 m só com o VSLAM; no olival, 0,18 a 0,24 m contra 0,52 a 0,63 m. O que sobra com o GNSS é a rotação do mapa (o rumo da partida); tirando ela, 2 a 6 cm.</p><p>No 3D, a rodada do <b>SLAM por LiDAR</b> na comparação dos métodos (passo 3, outubro, sensores ideais): ele se perdeu nas fileiras repetitivas (ATE acima de 2 m, yaw errado em até 51°), e por isso veio a câmera. A aba Resultados tem as tabelas e a camada de segurança.</p>',
+    texto: '<p><b>Os três modos de localização</b> (dezembro, ruído realista, mesma missão): na plantação, 0,06 a 0,10 m de ATE só com o GNSS ou com GNSS + VSLAM, contra 0,09 a 0,20 m só com o VSLAM; no olival, 0,18 a 0,24 m contra 0,52 a 0,63 m. O que sobra com o GNSS é a rotação do mapa (o rumo da partida); tirando ela, 2 a 6 cm.</p><p><b>Olival:</b> o raio das rodas calibrado e o escorregamento pela IMU, que são a configuração atual, levaram o caso 4 de 0,91 para 0,41 m de ATE (5 sementes, só VSLAM).</p><p>No 3D, a rodada do <b>SLAM por LiDAR</b> na comparação dos métodos (passo 3, outubro, sensores ideais): ele se perdeu nas fileiras repetitivas (ATE acima de 2 m, yaw errado em até 51°), e por isso veio a câmera. A aba Resultados tem as tabelas e a camada de segurança.</p>',
     camera: 'cima', camadas: ['trilhas', 'fantasma'], destaque: [], no: 'slam', metodo: 'ekf+slam', mundo: 'plantacao', aba: 'resultados',
   },
   {
@@ -424,7 +424,7 @@ window.FUTURO = [
       ['Teleoperação com prioridade sobre o Nav2 e mapas com nome', 'teleop:=joy | keyboard, vslam_db:=<nome>'],
       ['Checagem de patinagem das rodas pela odometria visual', 'wheel_slip_monitor'],
       ['Comparação EKF × SLAM LiDAR × VSLAM (passo 3, 32 rodadas, sensores sem ruído)', 'resultados/passo3_comparacao'],
-      ['Bateria final com a configuração oficial: casos 2 a 5, 5 sementes de ruído, LiDAR 3D e camada de segurança', 'scripts/bateria.py, resultados/bateria_final'],
+      ['Bateria com o EKF + VSLAM (20/11, antes do GNSS): casos 2 a 5, 5 sementes de ruído, LiDAR 3D e camada de segurança', 'scripts/bateria.py, resultados/bateria_final'],
       ['Olival: rumo pelas fileiras, raio das rodas calibrado e escorregamento encosta abaixo pela IMU, validados em 5 sementes (30 rodadas)', 'caso 4: ATE de 0,91 para 0,41 m'],
       ['Mundos da plantação e do olival, gerados por script', 'plantation_field.wbt, olive_grove.wbt'],
       ['GNSS RTK como sensor principal: RTK fixo de ~1 cm, queda para flutuante sob as copas, e três modos de localização (só VSLAM, só GNSS, GNSS + VSLAM)', 'gps:=true (padrão), vslam:=false, gps_fusion:=true'],
@@ -436,7 +436,7 @@ window.FUTURO = [
     estado: 'agora',
     itens: [
       ['Rodadas de comparação da aquisição de fotos: casos 2 e 3, EKF × VSLAM', 'cobertura e erro de georreferência por método'],
-      ['Refazer a comparação dos métodos com o ruído e o LiDAR 3D', 'a bateria final já refez o EKF + VSLAM em 5 sementes; o passo 3 é com sensores ideais'],
+      ['Refazer a comparação dos métodos com o ruído e o LiDAR 3D', 'o VSLAM e o GNSS já têm rodadas com ruído (bateria de 20/11 e comparação dos três modos); o passo 3 é com sensores ideais'],
       ['Validar no Windows/WSL: custo (fator de tempo real) com as câmeras, o LiDAR 3D e o RTAB-Map, o RViz e a página web', 'quase tudo foi validado na nuvem, sem GPU'],
     ],
   },
@@ -489,10 +489,10 @@ window.RESULTADOS = [
 
 window.METODOS = {
   'ekf': { nome: 'EKF (rodas + IMU)', cor: '--ekf' },
-  'ekf+vslam': { nome: 'EKF + VSLAM (oficial)', cor: '--vslam' },
+  'ekf+vslam': { nome: 'EKF + VSLAM', cor: '--vslam' },
   'ekf+vslam-loc': { nome: 'EKF + VSLAM, mapa salvo', cor: '--vslam' },
   'ekf+slam': { nome: 'EKF + SLAM LiDAR (comparação)', cor: '--slam' },
-  'vslam-gnss': { nome: 'Só VSLAM no map (GNSS gravado)', cor: '--vslam' },
+  'vslam-gnss': { nome: 'Só VSLAM (oficial; GNSS só gravado)', cor: '--vslam' },
   'gnss': { nome: 'Só GNSS RTK', cor: '--gnss' },
   'gnss+vslam': { nome: 'GNSS + VSLAM', cor: '--fusao' },
 };
@@ -514,16 +514,7 @@ window.RESULTADOS_ATUAIS = [
     ],
   },
   {
-    titulo: 'Bateria final na plantação (configuração oficial)',
-    texto: 'EKF + VSLAM mapeando do zero, com ruído realista, LiDAR 3D e camada de segurança: 5 rodadas por caso, uma por semente de ruído (101 a 505), na nuvem, em 20/11. <b>ATE</b> = erro (RMS) da posição estimada ao longo de todo o percurso; <b>no alvo</b> = o robô estava de verdade a até 0,5 m do waypoint. Média ± desvio padrão.',
-    cab: ['Caso', 'ATE (m)', 'Erro máx. (m)', 'Atingidos', 'No alvo', 'Paradas'],
-    linhas: [
-      ['Caso 2: ida e volta (~26 m)', '0,10 ± 0,04', '0,20 ± 0,08', '100%', '100%', '0,8 ± 1,1'],
-      ['Caso 3: serpentina (~51 m)', '0,22 ± 0,18', '0,46 ± 0,29', '93 ± 8%', '91 ± 11%', '6,2 ± 4,9'],
-    ],
-  },
-  {
-    titulo: 'Olival: correção da distância e do escorregamento',
+    titulo: 'Olival: por que o raio calibrado e o escorregamento pela IMU (configuração atual)',
     texto: 'As mesmas 5 sementes, uma rodada por semente e configuração (30 rodadas, 23 a 26/11), todas com as correções de yaw (rumo pelas fileiras e ajustes do RTAB-Map). <b>Antes</b>: só essas correções. <b>Raio + IMU</b> (padrão no olival): raio das rodas calibrado e escorregamento encosta abaixo pela inclinação da IMU. No caso 4, raio + IMU teve ATE menor nas 5 sementes (teste t pareado, p = 0,004); no caso 5, empate. Na bateria final, antes de todas as correções do olival, o ATE era de 1,48 m (caso 4) e 1,07 m (caso 5).',
     cab: ['Caso', 'Configuração', 'ATE (m)', 'Erro máx. (m)', 'No alvo'],
     linhas: [
@@ -548,16 +539,25 @@ window.RESULTADOS_ATUAIS = [
   },
 ];
 
-// Histórico depois do passo 3 (claude/manual.md, seção 3). Aparece depois
+// Histórico depois do passo 3 (claude/manual.md), em ordem de data. Aparece depois
 // da tabela do passo 3.
 window.RESULTADOS_HISTORICO = [
   {
     titulo: 'Ruído realista nos sensores',
-    texto: 'Histórico: caso 2 na plantação, EKF + VSLAM, 3 rodadas de cada, antes do LiDAR 3D (o ICP usava o scan 2D). Com ruído, a IMU deriva e os encoders erram como os de um robô real.',
+    texto: 'Caso 2 na plantação, EKF + VSLAM, 3 rodadas de cada, antes do LiDAR 3D (o ICP usava o scan 2D). Com ruído, a IMU deriva e os encoders erram como os de um robô real.',
     cab: ['Sensores', 'Atingidos', 'ATE (m)', 'Erro máx. (m)', 'Yaw máx.'],
     linhas: [
       ['sem ruído', '15/15', '0,11 ± 0,03', '0,21', '2,3°'],
       ['com ruído', '15/15', '0,16 ± 0,01', '0,34', '3,4°'],
+    ],
+  },
+  {
+    titulo: 'Bateria de 20/11 na plantação: só VSLAM, antes do GNSS',
+    texto: 'A configuração oficial antes de o GNSS entrar como sensor principal. O caso 2 foi refeito na comparação dos três modos (tabela do GNSS, no topo); o caso 3 (serpentina) não foi refeito. EKF + VSLAM mapeando do zero, com ruído realista, LiDAR 3D e camada de segurança: 5 rodadas por caso, uma por semente de ruído (101 a 505), na nuvem, em 20/11. <b>ATE</b> = erro (RMS) da posição estimada ao longo de todo o percurso; <b>no alvo</b> = o robô estava de verdade a até 0,5 m do waypoint. Média ± desvio padrão.',
+    cab: ['Caso', 'ATE (m)', 'Erro máx. (m)', 'Atingidos', 'No alvo', 'Paradas'],
+    linhas: [
+      ['Caso 2: ida e volta (~26 m)', '0,10 ± 0,04', '0,20 ± 0,08', '100%', '100%', '0,8 ± 1,1'],
+      ['Caso 3: serpentina (~51 m)', '0,22 ± 0,18', '0,46 ± 0,29', '93 ± 8%', '91 ± 11%', '6,2 ± 4,9'],
     ],
   },
 ];

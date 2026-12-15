@@ -600,7 +600,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <!-- ================================================================ -->
 <section id="c-nav2">
 <h2>7. Navegação: Nav2</h2>
-<p>Do Nav2, o nosso código é o <code>config/nav2_params.yaml</code> e um launch próprio (<code>launch/navigation.launch.py</code>). Com o VSLAM ligado, o launch troca o frame global para <code>map</code> no planejador, no <code>bt_navigator</code> e no costmap global; o controlador e o costmap local ficam no <code>odom</code>.</p>
+<p>Do Nav2, o nosso código é o <code>config/nav2_params.yaml</code> e um launch próprio (<code>launch/navigation.launch.py</code>). Com o VSLAM ou o GNSS ligado (há um <code>map → odom</code>), o launch troca o frame global para <code>map</code> no planejador, no <code>bt_navigator</code> e no costmap global; o controlador e o costmap local ficam no <code>odom</code>.</p>
 
 <h3 id="cod-costmap">7.1 Costmaps: o /scan, a pegada e a inflação</h3>
 <!-- trecho id="cod-costmap-t" arquivo="agrobot_webots/config/nav2_params.yaml" de="local_costmap:" ate="always_send_full_costmap: true" -->
@@ -712,7 +712,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <ul class="notas">
 <li>{L:if self.estimated_pose() is None:..if not self.client.server_is_ready():} Espera o TF do frame global e o Nav2 ativo (o timer tenta a cada segundo).</li>
 <li>{L:if not self.validate_mission():} Antes de mandar, confere todos os waypoints na grade (seção <a href="#cod-wpcheck">9.3</a>). Um ponto inválido cancela a missão.</li>
-<li>{L:goal = FollowWaypoints.Goal()..future = self.client.send_goal_async(} Manda a lista inteira para a ação <code>FollowWaypoints</code> do <code>waypoint_follower</code>, no frame global (<code>map</code> com VSLAM).</li>
+<li>{L:goal = FollowWaypoints.Goal()..future = self.client.send_goal_async(} Manda a lista inteira para a ação <code>FollowWaypoints</code> do <code>waypoint_follower</code>, no frame global (<code>map</code> com o VSLAM ou o GNSS).</li>
 </ul>
 <!-- trecho id="cod-wp-verdade" arquivo="agrobot_webots/agrobot_webots/waypoint_mission.py" de="    def ground_truth_callback(self, message):" ate="yaw_from_quaternion(t.transform.rotation))" -->
 <ul class="notas">

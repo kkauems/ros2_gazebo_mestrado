@@ -753,7 +753,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <!-- ================================================================ -->
 <section id="c-nav2">
 <h2>7. Navegação: Nav2</h2>
-<p>Do Nav2, o nosso código é o <code>config/nav2_params.yaml</code> e um launch próprio (<code>launch/navigation.launch.py</code>). Com o VSLAM ligado, o launch troca o frame global para <code>map</code> no planejador, no <code>bt_navigator</code> e no costmap global; o controlador e o costmap local ficam no <code>odom</code>.</p>
+<p>Do Nav2, o nosso código é o <code>config/nav2_params.yaml</code> e um launch próprio (<code>launch/navigation.launch.py</code>). Com o VSLAM ou o GNSS ligado (há um <code>map → odom</code>), o launch troca o frame global para <code>map</code> no planejador, no <code>bt_navigator</code> e no costmap global; o controlador e o costmap local ficam no <code>odom</code>.</p>
 
 <h3 id="cod-costmap">7.1 Costmaps: o /scan, a pegada e a inflação</h3>
 <figure class="trecho">
@@ -898,7 +898,7 @@ waypoint_mission.py (+ waypoint_check.py) ─► Nav2 (nav2_params.yaml) ─► 
 <ul class="notas">
 <li><a class="lref" href="#cod-wp-envio-t-737" data-ate="739">L737–739</a> Espera o TF do frame global e o Nav2 ativo (o timer tenta a cada segundo).</li>
 <li><a class="lref" href="#cod-wp-envio-t-750" data-ate="750">L750</a> Antes de mandar, confere todos os waypoints na grade (seção <a href="#cod-wpcheck">9.3</a>). Um ponto inválido cancela a missão.</li>
-<li><a class="lref" href="#cod-wp-envio-t-755" data-ate="765">L755–765</a> Manda a lista inteira para a ação <code>FollowWaypoints</code> do <code>waypoint_follower</code>, no frame global (<code>map</code> com VSLAM).</li>
+<li><a class="lref" href="#cod-wp-envio-t-755" data-ate="765">L755–765</a> Manda a lista inteira para a ação <code>FollowWaypoints</code> do <code>waypoint_follower</code>, no frame global (<code>map</code> com o VSLAM ou o GNSS).</li>
 </ul>
 <figure class="trecho">
 <figcaption><code>agrobot_webots/agrobot_webots/waypoint_mission.py</code><span>linhas 357–421</span><a href="https://github.com/kkauems/ros2_gazebo_mestrado/blob/main/agrobot_webots/agrobot_webots/waypoint_mission.py#L357-L421" target="_blank" rel="noopener">ver no GitHub ↗</a></figcaption>
