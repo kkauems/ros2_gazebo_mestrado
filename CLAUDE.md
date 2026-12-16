@@ -14,6 +14,8 @@
 - Subagentes: use para explorar código ou analisar logs longos; eles devolvem só a conclusão.
 - Modelo: Sonnet para interface web, site 3D, documentação, ajustes de parâmetros e execução de baterias. Opus para diagnóstico de localização/navegação (VSLAM, EKF, Nav2) e decisões de arquitetura.
 - Ao concluir uma tarefa: atualize notas/estado.md (o que mudou, o que falta) e sugira conversa nova.
+- Antes de explorar código, use as ferramentas do code-review-graph (busca de símbolos, dependências, impacto de mudança) em vez de ler arquivos inteiros ou rodar grep amplo. Leia só os trechos que o grafo apontar.
+- Após mudanças grandes na estrutura, atualize o grafo (code-review-graph build/update).
 
 ## Mapa do repositório
 
