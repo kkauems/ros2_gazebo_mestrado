@@ -10,3 +10,5 @@ __pycache__/
 
 # Saídas de build, launch e baterias (ver CLAUDE.md)
 logs/
+# Added by code-review-graph
+.code-review-graph/

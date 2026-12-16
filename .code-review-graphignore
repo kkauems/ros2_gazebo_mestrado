@@ -1,0 +1,22 @@
+# Pastas e arquivos fora do grafo do code-review-graph (ver CLAUDE.md)
+build/
+install/
+log/
+logs/
+resultados/
+dados/
+node_modules/
+site/vendor/
+# Bags, mapas, nuvens de pontos, bancos do RTAB-Map
+*.bag
+*.mcap
+*.db3
+*.pgm
+*.db
+*.pcd
+*.ply
+# Mundos gerados e malhas
+*.sdf
+*.world
+*.wbt
+*.stl
