@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat >/dev/null; root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0; mkdir -p \"$root/logs\"; log=\"$root/logs/crg_build.log\"; { crg=$(command -v code-review-graph) || { uv tool install code-review-graph==2.4.0.1 && crg=\"$(uv tool dir --bin)/code-review-graph\"; } && \"$crg\" build --repo \"$root\"; } > \"$log\" 2>&1 || echo \"code-review-graph: falha no build, ver logs/crg_build.log\"; exit 0",
+            "timeout": 180
+          }
+        ]
+      }
+    ]
+  }
+}

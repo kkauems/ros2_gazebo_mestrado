@@ -16,7 +16,6 @@
 - Ao concluir uma tarefa: atualize notas/estado.md (o que mudou, o que falta) e sugira conversa nova.
 - Antes de explorar código, use as ferramentas do code-review-graph (busca de símbolos, dependências, impacto de mudança) em vez de ler arquivos inteiros ou rodar grep amplo. Leia só os trechos que o grafo apontar.
 - Após mudanças grandes na estrutura, atualize o grafo (code-review-graph build/update).
-- O grafo (`.code-review-graph/`) não vai para o git. Numa sessão nova (contêiner na nuvem ou outra máquina), se a pasta não existir, gere antes de usar: `uvx code-review-graph==2.4.0.1 build > logs/crg.log 2>&1; tail -n 3 logs/crg.log` (leva segundos). O `.mcp.json` sobe o servidor com `uvx`, então precisa do `uv` instalado. Pastas e arquivos fora do grafo ficam em `.code-review-graphignore`.
 
 ## Mapa do repositório
 
