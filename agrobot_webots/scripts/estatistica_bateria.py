@@ -19,9 +19,13 @@ Para cada caso (todas as rodadas juntas), média ± desvio padrão amostral de:
   programada nos waypoints (estimativa a mais de AT_WAYPOINT do alvo
   atual): as hesitações do Nav2 e as paradas da camada de segurança;
 - tempo: tempo de simulação da missão (s).
+
+Com --saida resultados/<nome>, grava também <nome>.csv (métricas por rodada)
+e <nome>_resumo.md (a tabela acima). bateria.py faz isso sozinho.
 """
 
 import argparse
+import csv
 import glob
 import math
 import os
@@ -113,15 +117,10 @@ def mean_sd(values, digits=2):
     return text
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.split('\n')[1])
-    parser.add_argument('paths', nargs='+',
-                        help='pastas da bateria ou arquivos *_waypoints.csv')
-    parser.add_argument('--por-rodada', action='store_true',
-                        help='também a tabela com uma linha por rodada')
-    args = parser.parse_args()
+def collect(paths):
+    """Métricas de cada rodada, agrupadas por (caso, modo)."""
     files = []
-    for path in args.paths:
+    for path in paths:
         if os.path.isdir(path):
             files += glob.glob(os.path.join(path, '*_waypoints.csv'))
         else:
@@ -130,14 +129,17 @@ def main():
     for path in sorted(files):
         row = run_metrics(path)
         groups.setdefault((row['caso'], row['modo']), []).append(row)
+    return groups
 
+
+def table(groups, per_run=False):
+    """Tabelas em Markdown (média ± desvio por caso; opcional por rodada)."""
     columns = ['caso', 'modo', 'rodadas', 'ATE (m)', 'erro máx. (m)',
                'yaw RMSE (°)', 'atingidos (%)', 'no alvo ≤ 0,5 m (%)',
                'rodadas completas', 'paradas', 'tempo (s)']
-    print('| ' + ' | '.join(columns) + ' |')
-    print('|' + '---|' * len(columns))
+    lines = ['| ' + ' | '.join(columns) + ' |', '|' + '---|' * len(columns)]
     for (case, mode), runs in sorted(groups.items()):
-        print('| ' + ' | '.join([
+        lines.append('| ' + ' | '.join([
             case, mode, str(len(runs)),
             mean_sd([r['ATE'] for r in runs]),
             mean_sd([r['erro máx.'] for r in runs]),
@@ -147,20 +149,61 @@ def main():
             f'{sum(r["completa"] for r in runs)}/{len(runs)}',
             mean_sd([r['paradas'] for r in runs], 1),
             mean_sd([r['tempo'] for r in runs], 0)]) + ' |')
-    print('\nMédia ± desvio padrão amostral entre as rodadas.')
+    lines.append('\nMédia ± desvio padrão amostral entre as rodadas.')
 
-    if args.por_rodada:
+    if per_run:
         columns = ['caso', 'data', 'atingidos', 'no alvo', 'ATE (m)',
                    'erro máx. (m)', 'yaw RMSE (°)', 'paradas', 'tempo (s)']
-        print('\n| ' + ' | '.join(columns) + ' |')
-        print('|' + '---|' * len(columns))
+        lines += ['', '| ' + ' | '.join(columns) + ' |',
+                  '|' + '---|' * len(columns)]
         for (case, mode), runs in sorted(groups.items()):
             for r in runs:
-                print('| ' + ' | '.join([
+                lines.append('| ' + ' | '.join([
                     case, r['data'], f'{r["got"]}/{r["n_wp"]}',
                     f'{r["hits"]}/{r["n_wp"]}', fmt(r['ATE']),
                     fmt(r['erro máx.']), fmt(r['yaw_rmse'], 1),
                     str(r['paradas']), fmt(r['tempo'], 0)]) + ' |')
+    return '\n'.join(lines)
+
+
+def write_outputs(groups, prefix, header=''):
+    """Grava <prefix>.csv (uma linha por rodada) e <prefix>_resumo.md.
+
+    O resumo é curto de propósito: é o que se lê depois de uma bateria,
+    em vez dos logs e das trajetórias.
+    """
+    os.makedirs(os.path.dirname(os.path.abspath(prefix)), exist_ok=True)
+    fields = ['caso', 'modo', 'data', 'atingidos', 'n_wp', 'no_alvo',
+              'ATE_m', 'erro_max_m', 'yaw_rmse_graus', 'paradas', 'tempo_s']
+    with open(prefix + '.csv', 'w', newline='') as f:
+        writer = csv.writer(f)
+        writer.writerow(fields)
+        for (case, mode), runs in sorted(groups.items()):
+            for r in runs:
+                writer.writerow([
+                    case, mode, r['data'], r['got'], r['n_wp'], r['hits']] + [
+                    '' if v is None else round(v, 4) for v in (
+                        r['ATE'], r['erro máx.'], r['yaw_rmse'])] + [
+                    r['paradas'], r['tempo']])
+    with open(prefix + '_resumo.md', 'w') as f:
+        if header:
+            f.write(header.rstrip() + '\n\n')
+        f.write(table(groups) + '\n')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.split('\n')[1])
+    parser.add_argument('paths', nargs='+',
+                        help='pastas da bateria ou arquivos *_waypoints.csv')
+    parser.add_argument('--por-rodada', action='store_true',
+                        help='também a tabela com uma linha por rodada')
+    parser.add_argument('--saida', default='',
+                        help='prefixo: grava <saida>.csv e <saida>_resumo.md')
+    args = parser.parse_args()
+    groups = collect(args.paths)
+    print(table(groups, args.por_rodada))
+    if args.saida:
+        write_outputs(groups, args.saida)
 
 
 if __name__ == '__main__':

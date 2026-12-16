@@ -1042,9 +1042,10 @@ CPU no limite os resultados variam entre rodadas.
 **Bateria de avaliação (várias rodadas com estatística):**
 
 ```bash
-python3 agrobot_webots/scripts/bateria.py            # casos 2 a 5, sementes 101 202 303 404 505
+python3 agrobot_webots/scripts/bateria.py --headless > logs/bateria.log 2>&1 &   # casos 2 a 5, sementes 101 202 303 404 505
 python3 agrobot_webots/scripts/bateria.py --cases caso3_plantacao_serpentina --seeds 1 2 3
 python3 agrobot_webots/scripts/estatistica_bateria.py dados/bateria/<data> --por-rodada
+python3 agrobot_webots/scripts/estatistica_bateria.py dados/bateria/<data> --saida resultados/<nome>
 ```
 
 O `bateria.py` roda cada caso com `ekf:=true vslam:=true rviz:=false noise_seed:=<semente>`,
@@ -1056,6 +1057,12 @@ rodada e `rodadas.csv`, e apaga os bancos do mapeamento. `--headless` usa o `xvf
 `estatistica_bateria.py` dá, por caso, média ± desvio padrão do ATE, do erro máximo, do RMSE
 do yaw, dos waypoints atingidos e no alvo (≤ 0,5 m de verdade), das paradas (robô parado
 ≥ 1 s fora da parada programada nos waypoints) e do tempo.
+
+Para ler o resultado sem abrir logs nem trajetórias, o `bateria.py` refaz a cada rodada
+`resultados/bateria_<data>_resumo.md` (status das rodadas, as com problema e a tabela de
+média ± desvio) e `resultados/bateria_<data>.csv` (uma linha de métricas por rodada). Assim
+uma bateria em segundo plano pode ser acompanhada lendo só o resumo. Para uma pasta antiga,
+`estatistica_bateria.py ... --saida resultados/<nome>` grava os mesmos dois arquivos.
 
 Resultado da bateria final (nuvem, 2026-11-20, 5 sementes; detalhes em
 `resultados/bateria_final/resumo.md` nos arquivos do projeto):

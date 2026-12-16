@@ -7,3 +7,6 @@ log
 # Dados gravados pela simulação: missões, fotos e bancos do RTAB-Map
 dados/
 __pycache__/
+
+# Saídas de build, launch e baterias (ver CLAUDE.md)
+logs/

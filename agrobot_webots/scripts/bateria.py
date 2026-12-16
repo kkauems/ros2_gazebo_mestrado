@@ -15,9 +15,12 @@ semente 1, depois os da semente 2..., para que uma bateria interrompida
 ainda tenha rodadas de todos os casos.
 
 Grava em dados/bateria/<data>/: os CSVs das missões, o log de cada rodada e
-rodadas.csv (caso, semente, resultado, CSV). Depois:
+rodadas.csv (caso, semente, resultado, CSV). Depois de cada rodada,
+atualiza resultados/bateria_<data>.csv (métricas por rodada) e
+resultados/bateria_<data>_resumo.md (status das rodadas + média ± desvio por
+caso): leia só o resumo. Rode em segundo plano, com a saída num log:
 
-    python3 agrobot_webots/scripts/estatistica_bateria.py dados/bateria/<data>
+    python3 agrobot_webots/scripts/bateria.py --headless > logs/bateria.log 2>&1 &
 """
 
 import argparse
@@ -31,6 +34,9 @@ import signal
 import subprocess
 import sys
 import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import estatistica_bateria  # noqa: E402
 
 CASES = {
     'caso2_plantacao_ida_volta': 'plantation_field.wbt',
@@ -47,6 +53,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(
     os.path.abspath(__file__))))
 MISSIONS = os.path.join(ROOT, 'dados', 'missions')
 VSLAM = os.path.join(ROOT, 'dados', 'vslam')
+RESULTS = os.path.join(ROOT, 'resultados')
 
 END = re.compile(r'Missão (\S+ terminada:|cancelada|.*não iniciada)')
 LEFTOVERS = ['nav2_', 'webots', 'rtabmap', 'collision_monitor',
@@ -137,6 +144,34 @@ def run_one(case, world, seed, out_dir, args):
     }
 
 
+def write_summary(out_dir, manifest):
+    """Resumo curto da bateria em resultados/ (refeito a cada rodada)."""
+    with open(manifest, newline='') as f:
+        rows = list(csv.DictReader(f))
+    status = {}
+    for row in rows:
+        result = row['resultado'].replace(row['caso'], '').strip()
+        status[result] = status.get(result, 0) + 1
+    name = 'bateria_' + os.path.basename(os.path.normpath(out_dir))
+    header = [f'# {name}', '',
+              f'Pasta: `{os.path.relpath(out_dir, ROOT)}` · '
+              f'{len(rows)} rodadas: ' + ', '.join(
+                  f'{count} {result}' for result, count in sorted(
+                      status.items()))]
+    problems = [r for r in rows if not r['waypoints_csv']
+                or 'terminada' not in r['resultado']]
+    if problems:
+        header += ['', 'Rodadas com problema (ver logs/ da pasta):'] + [
+            f'- {r["caso"]} semente {r["semente"]}: {r["resultado"]}'
+            for r in problems]
+    try:
+        groups = estatistica_bateria.collect([out_dir])
+        estatistica_bateria.write_outputs(
+            groups, os.path.join(RESULTS, name), '\n'.join(header))
+    except Exception as error:  # o resumo nunca derruba a bateria
+        print(f'    resumo não gravado: {error}', flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[1])
     parser.add_argument('--cases', nargs='+', default=[
@@ -181,6 +216,7 @@ def main():
                 if new_file:
                     writer.writeheader()
                 writer.writerow(row)
+            write_summary(out_dir, manifest)
 
 
 if __name__ == '__main__':
